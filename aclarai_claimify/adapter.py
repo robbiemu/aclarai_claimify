@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from aclarai_contracts import Answer, Document, Evidence, Ref, Status
 
-from .components.example import process_sentences_with_components
 from .data_models import SentenceChunk
+from .pipeline import ClaimifyPipeline
 
 API_VERSION = 1
 
@@ -31,7 +31,18 @@ def candidates(document: Document, states) -> Answer[Evidence]:
         return Answer(Status.INCOMPLETE, reason="incomplete pipeline")
     rows = []
     for part, chunk, state in zip(document.passages, chunks(document), states):
-        if state.current_sentence != chunk or part.revision != document.ref.revision:
+        if (
+            state.current_sentence != chunk
+            or part.revision != document.ref.revision
+            or (
+                state.selection_result
+                and state.selection_result.sentence_chunk != chunk
+            )
+            or (
+                state.disambiguation_result
+                and state.disambiguation_result.original_sentence != chunk
+            )
+        ):
             return Answer(Status.STALE, reason="source or sentence changed")
         if (
             state.errors
@@ -80,14 +91,45 @@ def candidates(document: Document, states) -> Answer[Evidence]:
     return Answer(Status.COMPLETE, tuple(rows))
 
 
-def extract(document: Document, **components) -> Answer[Evidence]:
+def extract(
+    document: Document, *, engine: str = "dspy", **components
+) -> Answer[Evidence]:
+    """Extract raw material using injected model objects. Never create a provider."""
+
     if document.ref.scope.provider == "hindsight":
         return Answer(
             Status.UNSUPPORTED, reason="existing knowledge bypasses extraction"
         )
+    if any(part.revision != document.ref.revision for part in document.passages):
+        return Answer(Status.STALE, reason="source or sentence changed")
     try:
-        return candidates(
-            document, process_sentences_with_components(chunks(document), **components)
-        )
+        if engine == "completion":
+            pipeline = ClaimifyPipeline(**components)
+            # The service API historically falls back on stage failure. The
+            # contracts boundary must distinguish this from a valid rejection.
+            for agent in (
+                pipeline.selection_agent,
+                pipeline.disambiguation_agent,
+                pipeline.decomposition_agent,
+            ):
+                agent.raise_on_error = True
+            # Use heuristic scores for filtering only. Evidence metadata
+            # must never present an estimate as model-supplied confidence.
+            pipeline.decomposition_agent.report_estimate = False
+            states = pipeline.process_sentences(chunks(document))
+        elif engine == "dspy":
+            try:
+                from .components.example import process_sentences_with_components
+            except ModuleNotFoundError as exc:
+                if exc.name not in {"dspy", "json_repair"}:
+                    raise
+                return Answer(
+                    Status.UNSUPPORTED,
+                    reason="install aclarai-claimify[dspy] or use engine='completion'",
+                )
+            states = process_sentences_with_components(chunks(document), **components)
+        else:
+            return Answer(Status.UNSUPPORTED, reason="unsupported extraction engine")
+        return candidates(document, states)
     except Exception:
         return Answer(Status.FAILED, reason="extraction failed")

@@ -3,15 +3,10 @@ Tests for Claimify pipeline agents.
 Tests the Selection, Disambiguation, and Decomposition agents.
 """
 
-import os
-import sys
 from unittest.mock import Mock
 
 import pytest
 
-# Add path without importing the problematic shared package
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
-# Import from claimify directly
 from aclarai_claimify.agents import (
     DecompositionAgent,
     DisambiguationAgent,

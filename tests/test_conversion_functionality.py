@@ -2,11 +2,6 @@
 Simple test to verify that the integration conversion methods work correctly.
 """
 
-import sys
-import os
-
-# Add the project root to the path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from aclarai_claimify.data_models import (
     ClaimCandidate,

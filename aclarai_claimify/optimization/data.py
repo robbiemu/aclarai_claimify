@@ -5,15 +5,19 @@ DSPy Examples for optimization, with proper validation of the expected
 schema for each component.
 """
 
+from __future__ import annotations
+
 import json
 import random
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
-import dspy
+from typing import TYPE_CHECKING, Any, Dict, List, Tuple
+
+if TYPE_CHECKING:
+    import dspy
 
 from .failure_modes import (
-    DISAMBIGUATION_FAILURE_MODES,
     DECOMPOSITION_FAILURE_MODES,
+    DISAMBIGUATION_FAILURE_MODES,
 )
 
 
@@ -232,6 +236,8 @@ def map_to_examples(
     Raises:
         DataValidationError: If records don't match signature fields
     """
+    import dspy
+
     signature_inputs = list(signature.input_fields.keys())
     signature_outputs = list(signature.output_fields.keys())
     

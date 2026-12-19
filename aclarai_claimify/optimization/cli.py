@@ -6,51 +6,38 @@ allowing users to optimize their own datasets and models.
 
 import argparse
 import importlib.resources as resources
-import shutil
 import sys
 from pathlib import Path
 
 from aclarai_claimify.config import load_claimify_config, load_optimization_config
 
+from .data import DataValidationError, print_schema_help
+from .errors import (
+    DSPyVersionError,
+    GenerationError,
+    ModelConfigError,
+    OptimizationError,
+)
 
-try:
-    from aclarai_claimify.optimization.compile import (
-        compile_component,
-        DataValidationError,
-        ModelConfigError,
-        DSPyVersionError,
-        OptimizationError,
-    )
-    from aclarai_claimify.optimization.data import print_schema_help
-    from aclarai_claimify.optimization.generate import generate_dataset, GenerationError
-except ImportError:
 
-    def _missing_optimization_deps(*args, **kwargs):
-        print(
-            "❌ Error: DSPy optimization features are not available.", file=sys.stderr
-        )
-        print("💡 Install optimization dependencies with:", file=sys.stderr)
-        print("   pip install 'aclarai-claimify[optimization]'", file=sys.stderr)
-        sys.exit(1)
+def compile_component(*args, **kwargs):
+    try:
+        from .compile import compile_component as compile_program
+    except ImportError as exc:
+        raise OptimizationError(
+            "Install 'aclarai-claimify[optimization]' to compile programs"
+        ) from exc
+    return compile_program(*args, **kwargs)
 
-    compile_component = _missing_optimization_deps
-    print_schema_help = _missing_optimization_deps
-    generate_dataset = _missing_optimization_deps
 
-    class DataValidationError(Exception):
-        pass
-
-    class ModelConfigError(Exception):
-        pass
-
-    class DSPyVersionError(Exception):
-        pass
-
-    class OptimizationError(Exception):
-        pass
-
-    class GenerationError(Exception):
-        pass
+def generate_dataset(*args, **kwargs):
+    try:
+        from .generate import generate_dataset as generate
+    except ImportError as exc:
+        raise GenerationError(
+            "Install 'aclarai-claimify[optimization]' to generate datasets"
+        ) from exc
+    return generate(*args, **kwargs)
 
 
 def create_parser() -> argparse.ArgumentParser:
@@ -101,7 +88,7 @@ Examples:
     init_parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="Overwrite existing `settings` directory if it exists",
+        help="Replace existing optimizer configuration files in settings",
     )
 
     # Compile subcommand
@@ -433,24 +420,17 @@ def handle_init_command(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     try:
-        # Remove existing directory if overwrite is true
-        if dest_dir.exists() and args.overwrite:
-            print(f"Removing existing directory: {dest_dir}")
-            shutil.rmtree(dest_dir)
-
-        # Create the settings directory
+        if dest_dir.is_symlink():
+            raise ValueError("Refusing a symlinked settings directory")
         dest_dir.mkdir(parents=True, exist_ok=True)
-
-        # Copy files from package resources
-        package_settings_path = "aclarai_claimify.settings"
-        files_to_copy = ["config.yaml", "optimization.yaml"]
-
+        defaults = resources.files("aclarai_claimify.settings")
         print(f"Creating local settings directory at: {dest_dir}")
-        for filename in files_to_copy:
-            with resources.path(package_settings_path, filename) as src_path:
-                dest_path = dest_dir / filename
-                shutil.copy(src_path, dest_path)
-                print(f"  - Created {dest_path}")
+        for filename in ("config.yaml", "optimization.yaml"):
+            dest_path = dest_dir / filename
+            if dest_path.is_symlink():
+                raise ValueError("Refusing a symlinked settings file")
+            dest_path.write_bytes(defaults.joinpath(filename).read_bytes())
+            print(f"  - Created {dest_path}")
 
         print("\n✅ Initialization complete.")
         print("You can now edit the files in the 'settings' directory.")
@@ -490,7 +470,9 @@ def handle_compile_command(args: argparse.Namespace) -> None:
         claimify_config = load_claimify_config(
             override_path=str(Path.cwd() / "settings" / "config.yaml")
         )
-        optim_config = load_optimization_config(override_path=str(optim_config_path))
+        optim_config = load_optimization_config(
+            override_path=str(optim_config_path) if optim_config_path else None
+        )
 
         # Parse model_params if provided
         model_params = {}
@@ -552,7 +534,9 @@ def handle_compile_command(args: argparse.Namespace) -> None:
     except DSPyVersionError as e:
         print(f"\n❌ DSPy Compatibility Error: {e}", file=sys.stderr)
         print("\n💡 Try updating DSPy:", file=sys.stderr)
-        print("   pip install --upgrade dspy-ai", file=sys.stderr)
+        print(
+            "   pip install --upgrade 'aclarai-claimify[optimization]'", file=sys.stderr
+        )
         sys.exit(1)
 
     except OptimizationError as e:

@@ -7,13 +7,12 @@ This module contains the three core agents:
 Each agent is designed to accept different LLM instances for future configurability.
 """
 
-import json
 import logging
 import time
 from typing import Optional, Protocol
 
+from . import data_models, stages
 from .data_models import (
-    ClaimCandidate,
     ClaimifyConfig,
     ClaimifyContext,
     DecompositionResult,
@@ -22,10 +21,11 @@ from .data_models import (
     SentenceChunk,
 )
 from .llm_schemas import (
-    SelectionResponse,
-    DisambiguationResponse,
     DecompositionResponse,
+    DisambiguationResponse,
+    SelectionResponse,
 )
+from .prompts import completion_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -41,13 +41,17 @@ class LLMInterface(Protocol):
 class BaseClaimifyAgent:
     """Base class for all Claimify pipeline agents."""
 
+    models = data_models
+    raise_on_error = False
+    _build_context_text = staticmethod(stages.context_text)
+
     def __init__(
         self,
         llm: Optional[LLMInterface] = None,
         config: Optional[ClaimifyConfig] = None,
     ):
         self.llm = llm
-        self.config = config or ClaimifyConfig()
+        self.config = config or self.models.ClaimifyConfig()
         self.logger = logging.getLogger(f"{__name__}.{self.__class__.__name__}")
 
     def _log_decision(self, stage: str, decision: str, reasoning: str = ""):
@@ -124,6 +128,8 @@ class SelectionAgent(BaseClaimifyAgent):
             self._log_timing("selection", processing_time)
             return result
         except Exception as e:
+            if self.raise_on_error:
+                raise RuntimeError("Claimify stage failed") from e
             processing_time = time.time() - start_time
             self.logger.error(
                 f"[agents.{self.__class__.__name__}.process] Error in selection processing: {e}",
@@ -133,12 +139,16 @@ class SelectionAgent(BaseClaimifyAgent):
                     "error": str(e),
                 },
             )
-            return SelectionResult(
+            return self.models.SelectionResult(
                 sentence_chunk=sentence,
                 is_selected=False,
                 reasoning=f"Error during processing: {e}",
                 processing_time=processing_time,
             )
+
+    @staticmethod
+    def _parse_selection(response, _target):
+        return SelectionResponse.model_validate_json(response)
 
     def _llm_selection(self, context: ClaimifyContext) -> SelectionResult:
         """
@@ -151,36 +161,9 @@ class SelectionAgent(BaseClaimifyAgent):
 
         sentence = context.current_sentence
         context_text = self._build_context_text(context)
-        # Use JSON prompt format matching claimify_selection.yaml
-        prompt = f"""You are an expert at identifying verifiable factual content in text. Your task is to determine whether a given sentence contains information that could be extracted as verifiable claims.
-Analyze the following sentence within its context to determine if it contains verifiable, factual information.
-Context (surrounding sentences):
-{context_text}
-Target sentence: "{sentence.text}"
-Consider these criteria:
-1. Does this sentence contain factual, verifiable information?
-2. Is it a statement (not a question, command, or exclamation)?
-3. Could this information be fact-checked or validated?
-4. Does it describe events, relationships, measurements, or properties?
-5. Is it specific enough to be meaningful?
-Sentences to REJECT:
-- Questions ("What should we do?")
-- Commands ("Please fix this.")
-- Opinions without factual basis ("I think it's bad.")
-- Vague statements ("Something happened.")
-- Very short fragments ("Yes.", "OK.")
-Sentences to SELECT:
-- Technical facts ("The system returned error code 500.")
-- Event descriptions ("The deployment occurred at 10:30 AM.")
-- Measurements ("The response time was 2.3 seconds.")
-- Relationships ("User A reported the bug to Team B.")
-- Specific observations ("The CPU usage spiked to 95%.")
-Respond with valid JSON only:
-{{
-  "selected": true/false,
-  "confidence": 0.0-1.0,
-  "reasoning": "Brief explanation of decision"
-}}"""
+        prompt = completion_prompt(
+            "selection", context_text=context_text, target_sentence=sentence.text
+        )
         try:
             # Call the LLM with the prompt
             response = self.llm.complete(
@@ -190,23 +173,12 @@ Respond with valid JSON only:
             ).strip()
             # Parse JSON response using Pydantic model
             try:
-                result_data = SelectionResponse.model_validate_json(response)
-                is_selected = result_data.selected
-                confidence = result_data.confidence
-                reasoning = result_data.reasoning
-                # Apply confidence threshold - if LLM confidence is below threshold, reject selection
-                if (
-                    is_selected
-                    and confidence < self.config.selection_confidence_threshold
-                ):
-                    is_selected = False
-                    reasoning = f"LLM selected but confidence {confidence:.2f} below threshold {self.config.selection_confidence_threshold:.2f}"
-                return SelectionResult(
-                    sentence_chunk=sentence,
-                    is_selected=is_selected,
-                    reasoning=reasoning,
-                    confidence=confidence,
-                    rewritten_text=sentence.text if is_selected else None,
+                data = self._parse_selection(response, sentence)
+                return stages.selection(
+                    sentence,
+                    data,
+                    self.config.selection_confidence_threshold,
+                    self.models,
                 )
             except Exception as e:
                 raise ValueError(f"Invalid JSON response from LLM: {e}") from e
@@ -215,19 +187,6 @@ Respond with valid JSON only:
             raise ValueError(
                 f"LLM selection failed and no fallback available: {e}"
             ) from e
-
-    def _build_context_text(self, context: ClaimifyContext) -> str:
-        """Build context text from surrounding sentences."""
-        parts = []
-        # Add preceding sentences
-        for i, sent in enumerate(context.preceding_sentences):
-            parts.append(f"[{-len(context.preceding_sentences) + i}] {sent.text}")
-        # Add current sentence marker
-        parts.append(f"[0] {context.current_sentence.text} ← TARGET")
-        # Add following sentences
-        for i, sent in enumerate(context.following_sentences):
-            parts.append(f"[{i + 1}] {sent.text}")
-        return "\n".join(parts)
 
 
 class DisambiguationAgent(BaseClaimifyAgent):
@@ -264,6 +223,8 @@ class DisambiguationAgent(BaseClaimifyAgent):
             self._log_timing("disambiguation", processing_time)
             return result
         except Exception as e:
+            if self.raise_on_error:
+                raise RuntimeError("Claimify stage failed") from e
             processing_time = time.time() - start_time
             self.logger.error(
                 f"[agents.{self.__class__.__name__}.process] Error in disambiguation processing: {e}",
@@ -273,12 +234,16 @@ class DisambiguationAgent(BaseClaimifyAgent):
                     "error": str(e),
                 },
             )
-            return DisambiguationResult(
+            return self.models.DisambiguationResult(
                 original_sentence=sentence,
                 disambiguated_text=sentence.text,  # Return original on error
                 changes_made=[f"Error during processing: {e}"],
                 processing_time=processing_time,
             )
+
+    @staticmethod
+    def _parse_disambiguation(response, _target):
+        return DisambiguationResponse.model_validate_json(response)
 
     def _llm_disambiguation(
         self, sentence: SentenceChunk, context: ClaimifyContext
@@ -293,30 +258,9 @@ class DisambiguationAgent(BaseClaimifyAgent):
         assert self.llm is not None, "LLM must be initialized for this method"
 
         context_text = self._build_context_text(context)
-        # Use JSON prompt format matching claimify_disambiguation.yaml
-        prompt = f"""You are an expert at disambiguating text by resolving pronouns, adding missing context, and making implicit information explicit. Your goal is to rewrite sentences to be clear and self-contained while preserving their original meaning.
-Rewrite the following sentence to remove ambiguities and make it self-contained. Use the surrounding context to resolve pronouns and add missing subjects or objects.
-Context (surrounding sentences):
-{context_text}
-Target sentence to disambiguate: "{sentence.text}"
-Disambiguation guidelines:
-1. Replace ambiguous pronouns (it, this, that, they) with specific entities
-2. Add missing subjects for sentences starting with verbs
-3. Clarify vague references ("the error", "the issue", "the problem")
-4. Make temporal and causal relationships explicit
-5. Preserve the original meaning and factual content
-6. Keep the sentence concise but complete
-Examples:
-- "It failed." → "[The system] failed."
-- "This caused problems." → "This [configuration change] caused problems."
-- "Reported an error." → "[The application] reported an error."
-- "The error occurred when..." → "The [authentication] error occurred when..."
-Respond with valid JSON only:
-{{
-  "disambiguated_text": "The rewritten sentence",
-  "changes_made": ["List of specific changes"],
-  "confidence": 0.0-1.0
-}}"""
+        prompt = completion_prompt(
+            "disambiguation", context_text=context_text, target_sentence=sentence.text
+        )
         try:
             # Call the LLM with the prompt
             response = self.llm.complete(
@@ -326,21 +270,12 @@ Respond with valid JSON only:
             ).strip()
             # Parse JSON response using Pydantic model
             try:
-                result_data = DisambiguationResponse.model_validate_json(response)
-                disambiguated_text = result_data.disambiguated_text
-                changes_made = result_data.changes_made
-                confidence = result_data.confidence
-                # Apply confidence threshold - if LLM confidence is below threshold, use original text
-                if confidence < self.config.disambiguation_confidence_threshold:
-                    disambiguated_text = sentence.text
-                    changes_made = [
-                        f"LLM confidence {confidence:.2f} below threshold {self.config.disambiguation_confidence_threshold:.2f}, using original text"
-                    ]
-                return DisambiguationResult(
-                    original_sentence=sentence,
-                    disambiguated_text=disambiguated_text,
-                    changes_made=changes_made,
-                    confidence=confidence,
+                data = self._parse_disambiguation(response, sentence)
+                return stages.disambiguation(
+                    sentence,
+                    data,
+                    self.config.disambiguation_confidence_threshold,
+                    self.models,
                 )
             except Exception as e:
                 raise ValueError(f"Invalid JSON response from LLM: {e}") from e
@@ -350,25 +285,14 @@ Respond with valid JSON only:
                 f"LLM disambiguation failed and no fallback available: {e}"
             ) from e
 
-    def _build_context_text(self, context: ClaimifyContext) -> str:
-        """Build context text from surrounding sentences."""
-        parts = []
-        # Add preceding sentences
-        for i, sent in enumerate(context.preceding_sentences):
-            parts.append(f"[{-len(context.preceding_sentences) + i}] {sent.text}")
-        # Add current sentence marker
-        parts.append(f"[0] {context.current_sentence.text} ← TARGET")
-        # Add following sentences
-        for i, sent in enumerate(context.following_sentences):
-            parts.append(f"[{i + 1}] {sent.text}")
-        return "\n".join(parts)
-
 
 class DecompositionAgent(BaseClaimifyAgent):
     """
     Agent responsible for breaking disambiguated sentences into atomic, self-contained claims.
     This is the third and final stage of the Claimify pipeline.
     """
+
+    report_estimate = True
 
     def process(
         self, disambiguated_text: str, _original_sentence: SentenceChunk
@@ -405,6 +329,8 @@ class DecompositionAgent(BaseClaimifyAgent):
             self._log_timing("decomposition", processing_time)
             return result
         except Exception as e:
+            if self.raise_on_error:
+                raise RuntimeError("Claimify stage failed") from e
             processing_time = time.time() - start_time
             self.logger.error(
                 f"[agents.{self.__class__.__name__}.process] Error in decomposition processing: {e}",
@@ -414,11 +340,15 @@ class DecompositionAgent(BaseClaimifyAgent):
                     "error": str(e),
                 },
             )
-            return DecompositionResult(
+            return self.models.DecompositionResult(
                 original_text=disambiguated_text,
                 claim_candidates=[],
                 processing_time=processing_time,
             )
+
+    @staticmethod
+    def _parse_decomposition(response, _target):
+        return DecompositionResponse.model_validate_json(response)
 
     def _llm_decomposition(self, text: str) -> DecompositionResult:
         """
@@ -430,42 +360,7 @@ class DecompositionAgent(BaseClaimifyAgent):
         """
         assert self.llm is not None, "LLM must be initialized for this method"
 
-        # Use JSON prompt format matching claimify_decomposition.yaml
-        prompt = f"""You are an expert at extracting atomic claims from text. Your task is to break down sentences into individual, verifiable claims that meet strict quality criteria. Each claim must be atomic (single fact), self-contained (no ambiguous references), and verifiable (factually checkable).
-Analyze the following disambiguated sentence and extract atomic claims that meet the Claimify quality criteria.
-Input sentence: "{text}"
-Quality Criteria for Claims:
-1. ATOMIC: Contains exactly one verifiable fact (no compound statements)
-2. SELF-CONTAINED: No ambiguous pronouns or references (all entities clearly identified)
-3. VERIFIABLE: Contains specific, factual information that can be fact-checked
-Examples of VALID claims:
-- "The user received an error from Pylance."
-- "In Python, a slice cannot be assigned to a parameter of type int in __setitem__."
-- "The error rate increased to 25% after deployment."
-Examples of INVALID claims:
-- "The error occurred while calling __setitem__ with a slice." (vague reference "the error")
-- "The system worked but was slow." (compound statement - not atomic)
-- "Something went wrong." (not specific enough to verify)
-Instructions:
-1. Split compound sentences (connected by "and", "but", "or", "because", etc.)
-2. Evaluate each potential claim against the three criteria
-3. Only include claims that pass ALL criteria
-4. For claims that fail criteria, explain why they should become :Sentence nodes instead
-Respond with valid JSON only:
-{{
-  "claim_candidates": [
-    {{
-      "text": "The extracted claim text",
-      "is_atomic": true/false,
-      "is_self_contained": true/false,
-      "is_verifiable": true/false,
-      "passes_criteria": true/false,
-      "confidence": 0.0-1.0,
-      "reasoning": "Explanation of evaluation",
-      "node_type": "Claim" or "Sentence"
-    }}
-  ]
-}}"""
+        prompt = completion_prompt("decomposition", disambiguated_text=text)
         try:
             # Call the LLM with the prompt
             response = self.llm.complete(
@@ -475,46 +370,13 @@ Respond with valid JSON only:
             ).strip()
             # Parse JSON response using Pydantic model
             try:
-                result_data = DecompositionResponse.model_validate_json(response)
-                claim_candidates = []
-                for candidate_data in result_data.claim_candidates:
-                    claim_text = candidate_data.text.strip()
-                    if not claim_text:
-                        continue
-                    # Get quality flags from LLM output
-                    is_atomic = candidate_data.is_atomic
-                    is_self_contained = candidate_data.is_self_contained
-                    is_verifiable = candidate_data.is_verifiable
-                    passes_criteria = candidate_data.passes_criteria
-                    reasoning = candidate_data.reasoning
-                    # Get confidence from LLM response or calculate based on quality flags
-                    confidence = candidate_data.confidence
-                    if confidence is None:
-                        # Fallback calculation if LLM doesn't provide confidence
-                        if (
-                            passes_criteria
-                            and is_atomic
-                            and is_self_contained
-                            and is_verifiable
-                        ):
-                            confidence = 0.9
-                        elif sum([is_atomic, is_self_contained, is_verifiable]) >= 2:
-                            confidence = 0.6
-                        else:
-                            confidence = 0.3
-                    # Apply confidence threshold - only include candidates above threshold
-                    if confidence >= self.config.decomposition_confidence_threshold:
-                        candidate = ClaimCandidate(
-                            text=claim_text,
-                            is_atomic=is_atomic,
-                            is_self_contained=is_self_contained,
-                            is_verifiable=is_verifiable,
-                            confidence=confidence,
-                            reasoning=reasoning,
-                        )
-                        claim_candidates.append(candidate)
-                return DecompositionResult(
-                    original_text=text, claim_candidates=claim_candidates
+                data = self._parse_decomposition(response, text)
+                return stages.decomposition(
+                    text,
+                    data,
+                    self.config.decomposition_confidence_threshold,
+                    self.models,
+                    report_estimate=self.report_estimate,
                 )
             except Exception as e:
                 raise ValueError(f"Invalid JSON response from LLM: {e}") from e

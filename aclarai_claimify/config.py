@@ -30,37 +30,49 @@ def deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]
     return merged
 
 
+def claimify_options(config_data: Dict[str, Any]) -> Dict[str, Any]:
+    """Translate nested settings shared by the service and standalone pipeline.
+
+    Keep explicit nulls so each caller can apply its own fallback policy.
+    """
+    model = config_data.get("model", {}).get("claimify", {})
+    window = config_data.get("window", {}).get("claimify", {})
+    processing = config_data.get("processing", {})
+    stages = processing.get("claimify", {})
+    logging = stages.get("logging", {})
+    values = {}
+    for section, keys in (
+        (
+            model,
+            {
+                "selection": "selection_model",
+                "disambiguation": "disambiguation_model",
+                "decomposition": "decomposition_model",
+                "default": "default_model",
+            },
+        ),
+        (window, {"p": "context_window_p", "f": "context_window_f"}),
+        (processing, {k: k for k in ("timeout_seconds", "temperature", "max_tokens")}),
+        (stages, {"max_retries": "max_retries"}),
+        (
+            logging,
+            {k: k for k in ("log_decisions", "log_transformations", "log_timing")},
+        ),
+    ):
+        values.update(
+            {out: section[key] for key, out in keys.items() if key in section}
+        )
+    return values
+
+
 def _parse_claimify_config_data(
     config_data: Dict[str, Any],
 ) -> Optional[ClaimifyConfig]:
-    """
-    Parse configuration data from dictionary into ClaimifyConfig.
-    """
+    """Parse configuration data from a dictionary into ClaimifyConfig."""
     try:
-        # Extract nested structures for Pydantic model
-        window_config = config_data.get("window", {}).get("claimify", {})
-        model_config = config_data.get("model", {}).get("claimify", {})
-        processing_config = config_data.get("processing", {}).get("claimify", {})
-        logging_config = processing_config.get("logging", {})
-
-        flat_config = {
-            "context_window_p": window_config.get("p"),
-            "context_window_f": window_config.get("f"),
-            "agents": config_data.get("agents", {}),
-            "selection_model": model_config.get("selection"),
-            "disambiguation_model": model_config.get("disambiguation"),
-            "decomposition_model": model_config.get("decomposition"),
-            "default_model": model_config.get("default"),
-            "max_retries": processing_config.get("max_retries"),
-            "timeout_seconds": config_data.get("processing", {}).get("timeout_seconds"),
-            "temperature": config_data.get("processing", {}).get("temperature"),
-            "max_tokens": config_data.get("processing", {}).get("max_tokens"),
-            "log_decisions": logging_config.get("log_decisions"),
-            "log_transformations": logging_config.get("log_transformations"),
-            "log_timing": logging_config.get("log_timing"),
-            "generate_dataset": config_data.get("generate_dataset", {}),
-        }
-
+        flat_config = claimify_options(config_data)
+        flat_config["agents"] = config_data.get("agents", {})
+        flat_config["generate_dataset"] = config_data.get("generate_dataset", {})
         # Filter out None values so Pydantic uses defaults
         filtered_config = {k: v for k, v in flat_config.items() if v is not None}
 
@@ -84,7 +96,11 @@ def load_claimify_config(
     """
     try:
         # 1. Load base config from package resources
-        with resources.open_text("aclarai_claimify.settings", "config.yaml") as f:
+        with (
+            resources.files("aclarai_claimify.settings")
+            .joinpath("config.yaml")
+            .open(encoding="utf-8") as f
+        ):
             base_config_data = yaml.safe_load(f) or {}
     except FileNotFoundError:
         logger.error("Default 'config.yaml' not found in package.")
@@ -104,10 +120,9 @@ def load_claimify_config(
 
     # 3. Merge configs. If the override switches optimizers, use the override wholesale to avoid
     # leaking legacy parameters from the default configuration.
-    if (
-        override_config_data.get("optimizer_name")
-        and override_config_data.get("optimizer_name") != base_config_data.get("optimizer_name")
-    ):
+    if override_config_data.get("optimizer_name") and override_config_data.get(
+        "optimizer_name"
+    ) != base_config_data.get("optimizer_name"):
         merged_config_data = override_config_data
     else:
         merged_config_data = deep_merge(base_config_data, override_config_data)
@@ -134,7 +149,11 @@ def load_optimization_config(
     """
     try:
         # 1. Load base config from package resources
-        with resources.open_text("aclarai_claimify.settings", "optimization.yaml") as f:
+        with (
+            resources.files("aclarai_claimify.settings")
+            .joinpath("optimization.yaml")
+            .open(encoding="utf-8") as f
+        ):
             base_config_data = yaml.safe_load(f) or {}
     except FileNotFoundError:
         logger.error("Default 'optimization.yaml' not found in package.")
@@ -156,10 +175,9 @@ def load_optimization_config(
 
     # 3. Combine configs. If the override switches optimizers, honor the override as-is to avoid
     # leaking parameters that belong to the default optimizer into the custom configuration.
-    if (
-        override_config_data.get("optimizer_name")
-        and override_config_data.get("optimizer_name") != base_config_data.get("optimizer_name")
-    ):
+    if override_config_data.get("optimizer_name") and override_config_data.get(
+        "optimizer_name"
+    ) != base_config_data.get("optimizer_name"):
         merged_config_data = override_config_data
     else:
         merged_config_data = deep_merge(base_config_data, override_config_data)
@@ -193,7 +211,11 @@ def load_prompt_template(stage: str) -> Optional[Dict[str, Any]]:
     prompt_file = prompt_files[stage]
 
     try:
-        with resources.open_text("aclarai_claimify.prompts", prompt_file) as f:
+        with (
+            resources.files("aclarai_claimify.prompts")
+            .joinpath(prompt_file)
+            .open(encoding="utf-8") as f
+        ):
             return yaml.safe_load(f)
     except Exception as e:
         logger.error(f"Failed to load prompt template for {stage}: {e}")

@@ -4,7 +4,6 @@ This module provides utilities to resolve DSPy signatures, build programs,
 and create evaluation metrics for each Claimify pipeline component.
 """
 
-import functools
 import inspect
 import json
 import math
@@ -103,7 +102,7 @@ def build_program(signature: Type[dspy.Signature], style: str = "cot") -> dspy.M
     if style == "cot":
         try:
             return dspy.ChainOfThought(signature)
-        except Exception as e:
+        except Exception:
             # Fallback to Predict if ChainOfThought fails
             return dspy.Predict(signature)
     elif style == "predict":
@@ -137,7 +136,7 @@ def selection_metric(example: dspy.Example, prediction: dspy.Prediction, trace=N
         # Simple binary accuracy
         return 1.0 if expected_selected == predicted_selected else 0.0
         
-    except (json.JSONDecodeError, KeyError, AttributeError) as e:
+    except (json.JSONDecodeError, KeyError, AttributeError):
         # If JSON parsing fails, score as 0
         return 0.0
 

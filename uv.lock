@@ -11,13 +11,9 @@ resolution-markers = [
 
 [[package]]
 name = "aclarai-claimify"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
-    { name = "dspy-ai", version = "2.6.27", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
-    { name = "dspy-ai", version = "3.0.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
-    { name = "json-repair", version = "0.44.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
-    { name = "json-repair", version = "0.64.10", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
@@ -31,50 +27,81 @@ dev = [
     { name = "attachments", version = "0.25.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
     { name = "pytest" },
 ]
+dspy = [
+    { name = "dspy", version = "2.6.27", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "dspy", version = "3.0.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
+    { name = "json-repair", version = "0.44.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "json-repair", version = "0.64.10", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
+]
 langgraph-example = [
+    { name = "aiohttp" },
+    { name = "attachments", version = "0.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "attachments", version = "0.25.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
+    { name = "dspy", version = "2.6.27", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "dspy", version = "3.0.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
+    { name = "faiss-cpu" },
+    { name = "json-repair", version = "0.44.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "json-repair", version = "0.64.10", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
     { name = "langgraph" },
+    { name = "litellm" },
+    { name = "markdown-it-py", version = "3.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "markdown-it-py", version = "4.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
+    { name = "numpy", version = "2.0.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
+    { name = "numpy", version = "2.3.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "rich" },
+    { name = "sentence-transformers" },
+    { name = "tqdm" },
 ]
 optimization = [
     { name = "aiohttp" },
+    { name = "dspy", version = "2.6.27", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "dspy", version = "3.0.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
     { name = "faiss-cpu" },
+    { name = "json-repair", version = "0.44.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "json-repair", version = "0.64.10", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
     { name = "litellm" },
+    { name = "numpy", version = "2.0.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
+    { name = "numpy", version = "2.3.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "rich" },
     { name = "sentence-transformers" },
     { name = "tqdm" },
 ]
 
-[package.dev-dependencies]
-optimization = [
-    { name = "litellm" },
-]
-
 [package.metadata]
 requires-dist = [
-    { name = "aclarai-contracts", marker = "python_full_version >= '3.11' and extra == 'contracts'", directory = "../aclarai-contracts" },
+    { name = "aclarai-claimify", extras = ["dspy"], marker = "extra == 'optimization'", specifier = "==0.2.0" },
+    { name = "aclarai-claimify", extras = ["optimization"], marker = "extra == 'langgraph-example'", specifier = "==0.2.0" },
+    { name = "aclarai-contracts", marker = "python_full_version >= '3.11' and extra == 'contracts'", specifier = "==0.2.0" },
     { name = "aiohttp", marker = "extra == 'optimization'", specifier = ">=3.12.15" },
     { name = "attachments", marker = "extra == 'dev'" },
-    { name = "dspy-ai" },
+    { name = "attachments", marker = "extra == 'langgraph-example'" },
+    { name = "dspy", marker = "python_full_version >= '3.10' and extra == 'dspy'", specifier = ">=3.0.3,<4" },
+    { name = "dspy", marker = "python_full_version < '3.10' and extra == 'dspy'", specifier = ">=2.6.27,<3" },
     { name = "faiss-cpu", marker = "extra == 'optimization'" },
-    { name = "json-repair", marker = "python_full_version < '3.10'", specifier = "==0.44.1" },
-    { name = "json-repair", marker = "python_full_version >= '3.10'", specifier = ">=0.51.0" },
+    { name = "json-repair", marker = "python_full_version >= '3.10' and extra == 'dspy'", specifier = ">=0.51.0" },
+    { name = "json-repair", marker = "python_full_version < '3.10' and extra == 'dspy'", specifier = "==0.44.1" },
     { name = "langgraph", marker = "extra == 'langgraph-example'" },
-    { name = "litellm", marker = "extra == 'optimization'" },
-    { name = "pydantic", specifier = ">=2.0.0" },
-    { name = "pytest", marker = "extra == 'dev'" },
-    { name = "pyyaml" },
+    { name = "litellm", marker = "extra == 'optimization'", specifier = ">=1.76.1" },
+    { name = "markdown-it-py", marker = "extra == 'langgraph-example'" },
+    { name = "numpy", marker = "extra == 'optimization'", specifier = ">=1.24" },
+    { name = "pydantic", specifier = ">=2.3,<3" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "rich", marker = "extra == 'optimization'", specifier = ">=13.0.0" },
     { name = "sentence-transformers", marker = "extra == 'optimization'" },
     { name = "tqdm", marker = "extra == 'optimization'", specifier = ">=4.65.0" },
 ]
-provides-extras = ["contracts", "dev", "langgraph-example", "optimization"]
-
-[package.metadata.requires-dev]
-optimization = [{ name = "litellm", specifier = ">=1.76.1" }]
+provides-extras = ["contracts", "dev", "dspy", "langgraph-example", "optimization"]
 
 [[package]]
 name = "aclarai-contracts"
-version = "1.0.0"
-source = { directory = "../aclarai-contracts" }
+version = "0.2.0"
+source = { registry = ".vendor" }
+wheels = [
+    { path = "aclarai_contracts-0.2.0-py3-none-any.whl" },
+]
 
 [[package]]
 name = "aiohappyeyeballs"
@@ -797,39 +824,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/3b/19/49fd72c0b4f905ba7b6eee306efa8d3350098e1b3392f7592147ee7dc092/dspy-3.0.3.tar.gz", hash = "sha256:4f77c9571a0f5071495b81acedd44ded1dacd4cdcb4e9fe942da144274f7fbf8", size = 215658, upload-time = "2025-08-31T18:49:31.337Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e3/4f/58e7dce7985b35f98fcaba7b366de5baaf4637bc0811be66df4025c1885f/dspy-3.0.3-py3-none-any.whl", hash = "sha256:d19cc38ab3ec7edcb3db56a3463a606268dd2e83280595062b052bcfe0cfd24f", size = 261742, upload-time = "2025-08-31T18:49:30.129Z" },
-]
-
-[[package]]
-name = "dspy-ai"
-version = "2.6.27"
-source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version < '3.10'",
-]
-dependencies = [
-    { name = "dspy", version = "2.6.27", source = { registry = "https://pypi.org/simple" } },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/d8/86/bd275fd5e779749ec65ba8f40893b9f2501b4eb1f4be78615895b63af2c6/dspy_ai-2.6.27.tar.gz", hash = "sha256:93d363e2ceb3745554133c8849e3eea356653707a6760eadfb9533d7d9e5f330", size = 1112, upload-time = "2025-06-03T17:47:22.669Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/fb/3e/47ae39dca48913b755c8ae4ffabd9c9ecc92365065a4461f2bdc3a81e603/dspy_ai-2.6.27-py3-none-any.whl", hash = "sha256:e7d4d3328dd05098efbedbd72d1c324a2317e4693638eb8755926c9ff0f64861", size = 1107, upload-time = "2025-06-03T17:47:21.399Z" },
-]
-
-[[package]]
-name = "dspy-ai"
-version = "3.0.3"
-source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.13'",
-    "python_full_version == '3.12.*'",
-    "python_full_version == '3.11.*'",
-    "python_full_version == '3.10.*'",
-]
-dependencies = [
-    { name = "dspy", version = "3.0.3", source = { registry = "https://pypi.org/simple" } },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/a3/4a/bfc9d1ae8dee0ecc93b8d224b5836aef1ad343618a258f564e82c2261516/dspy_ai-3.0.3.tar.gz", hash = "sha256:5dbf284164a49581ef5891d0a2888237c383dca97d5ec80b073ce702f17d3773", size = 1113, upload-time = "2025-08-31T18:49:38.986Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/0d/1d/858209ed97f5749a791d1a28726ff3ae2471729f6ae1f83c6e05482ee603/dspy_ai-3.0.3-py3-none-any.whl", hash = "sha256:53ba0669f4cfef9c28dd23a5a88765f31eaebcc403d1170ea6bc6255ad77fe15", size = 1096, upload-time = "2025-08-31T18:49:38.146Z" },
 ]
 
 [[package]]

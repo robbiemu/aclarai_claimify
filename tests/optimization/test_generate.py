@@ -9,8 +9,16 @@ import pytest
 
 # Check if required dependencies are available
 pytest.importorskip("faiss")
+pytest.importorskip("litellm")
 
-from aclarai_claimify.data_models import ClaimifyConfig, GenerateDatasetConfig, GenerateDatasetSemanticConfig, GenerateDatasetSemanticEmbedderConfig, GenerateDatasetSemanticContextConfig, GenerateDatasetStaticConfig
+from aclarai_claimify.data_models import (
+    ClaimifyConfig,
+    GenerateDatasetConfig,
+    GenerateDatasetSemanticConfig,
+    GenerateDatasetSemanticContextConfig,
+    GenerateDatasetSemanticEmbedderConfig,
+    GenerateDatasetStaticConfig,
+)
 from aclarai_claimify.optimization.generate import (
     GenerationError,
     generate_dataset,
@@ -57,18 +65,18 @@ class TestGenerateExamples:
         """Test successful selection example generation."""
         # Mock the teacher model response
         mock_call.return_value = '{"selected": true, "confidence": 0.9, "reasoning": "test"}'
-        
+
         result = generate_selection_example(
             context="[0] The system was stable.",
             target="It failed with error code 500.",
             teacher_model="gpt-4o"
         )
-        
+
         assert result is not None
         assert result["context_text"] == "[0] The system was stable."
         assert result["target_sentence"] == "It failed with error code 500."
         assert "selection_response_json" in result
-        
+
         # Verify the JSON is valid
         parsed = json.loads(result["selection_response_json"])
         assert parsed["selected"] is True
@@ -80,13 +88,13 @@ class TestGenerateExamples:
         """Test selection example generation with missing fields."""
         # Mock the teacher model response with missing fields
         mock_call.return_value = '{"selected": true}'
-        
+
         result = generate_selection_example(
             context="[0] The system was stable.",
             target="It failed with error code 500.",
             teacher_model="gpt-4o"
         )
-        
+
         # Should return None due to validation failure
         assert result is None
 
@@ -95,18 +103,18 @@ class TestGenerateExamples:
         """Test successful disambiguation example generation."""
         # Mock the teacher model response
         mock_call.return_value = '{"disambiguated_text": "The system failed with error code 500.", "changes_made": ["Replaced It with The system"], "confidence": 0.9}'
-        
+
         result = generate_disambiguation_example(
             context="[0] The system was stable.",
             target="It failed with error code 500.",
             teacher_model="gpt-4o"
         )
-        
+
         assert result is not None
         assert result["context_text"] == "[0] The system was stable."
         assert result["target_sentence"] == "It failed with error code 500."
         assert "disambiguation_response_json" in result
-        
+
         # Verify the JSON is valid
         parsed = json.loads(result["disambiguation_response_json"])
         assert parsed["disambiguated_text"] == "The system failed with error code 500."
@@ -132,16 +140,16 @@ class TestGenerateExamples:
             ]
         }
         mock_call.return_value = json.dumps(mock_response)
-        
+
         result = generate_decomposition_example(
             disambiguated_text="The system failed with error code 500.",
             teacher_model="gpt-4o"
         )
-        
+
         assert result is not None
         assert result["disambiguated_text"] == "The system failed with error code 500."
         assert "decomposition_response_json" in result
-        
+
         # Verify the JSON is valid
         parsed = json.loads(result["decomposition_response_json"])
         assert "claim_candidates" in parsed
@@ -175,19 +183,19 @@ class TestGenerateDataset:
             static=GenerateDatasetStaticConfig(k_window_size=3)
         )
 
-    def test_generate_dataset_nonexistent_input(self):
+    def test_generate_dataset_nonexistent_input(self, tmp_path):
         """Test dataset generation with nonexistent input file."""
         with pytest.raises(FileNotFoundError):
             generate_dataset(
-                input_path=Path("/nonexistent/file.txt"),
-                output_file=Path("/tmp/output.jsonl"),
+                input_path=tmp_path / "nonexistent.txt",
+                output_file=tmp_path / "output.jsonl",
                 component="selection",
                 teacher_model="gpt-4o",
                 claimify_config=self.mock_config,
             )
 
     @patch("aclarai_claimify.optimization.generate.call_teacher_model")
-    def test_generate_dataset_empty_input(self, mock_call: MagicMock):
+    def test_generate_dataset_empty_input(self, mock_call: MagicMock, tmp_path):
         """Test dataset generation with empty input file."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("")  # Empty file
@@ -198,7 +206,7 @@ class TestGenerateDataset:
         ):
             generate_dataset(
                 input_path=input_file,
-                output_file=Path("/tmp/output.jsonl"),
+                output_file=tmp_path / "output.jsonl",
                 component="selection",
                 teacher_model="gpt-4o",
                 claimify_config=self.mock_config,
@@ -345,7 +353,7 @@ class TestGenerateDataset:
 
         mock_generate.assert_called()
 
-    def test_generate_dataset_invalid_component(self):
+    def test_generate_dataset_invalid_component(self, tmp_path):
         """Test dataset generation with invalid component."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write(
@@ -356,7 +364,7 @@ class TestGenerateDataset:
         with pytest.raises(GenerationError, match="Unknown component"):
             generate_dataset(
                 input_path=input_file,
-                output_file=Path("/tmp/output.jsonl"),
+                output_file=tmp_path / "output.jsonl",
                 component="invalid-component",
                 teacher_model="gpt-4o",
                 claimify_config=self.mock_config,
@@ -447,8 +455,11 @@ class TestGenerateDataset:
             mock_negative.assert_called_once()
 
     @patch("aclarai_claimify.optimization.generate.call_teacher_model")
-    def test_generate_dataset_success(self, mock_call):
-        """Test successful dataset generation."""
+    @patch("aclarai_claimify.optimization.generate._load_embedder")
+    def test_generate_dataset_success(self, mock_embedder, mock_call):
+        """Run FAISS locally without downloading an embedding model."""
+        import numpy as np
+        mock_embedder.return_value.embed.return_value = np.array([[1.0]], dtype=np.float32)
         # Mock the teacher model response
         mock_call.return_value = '{"selected": true, "confidence": 0.9, "reasoning": "test"}'
 

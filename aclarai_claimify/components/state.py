@@ -5,19 +5,19 @@ contract between stateless components in the refactored pipeline.
 """
 
 from typing import List, Optional
+
 from pydantic import BaseModel, Field
 
 from ..data_models import (
     ClaimifyContext,
-    SelectionResult,
-    DisambiguationResult,
     DecompositionResult,
-    SentenceChunk,
-    ClaimCandidate,
+    DisambiguationResult,
+    ResultView,
+    SelectionResult,
 )
 
 
-class ClaimifyState(BaseModel):
+class ClaimifyState(ResultView, BaseModel):
     """State model that carries data between components in the Claimify pipeline.
 
     This model serves as the central data contract for the stateless component architecture,
@@ -44,27 +44,3 @@ class ClaimifyState(BaseModel):
     errors: List[str] = Field(
         default_factory=list, description="List of errors encountered during processing"
     )
-
-    @property
-    def current_sentence(self) -> SentenceChunk:
-        """Get the current sentence being processed."""
-        return self.context.current_sentence
-
-    @property
-    def was_selected(self) -> bool:
-        """Check if the sentence was selected for processing."""
-        return self.selection_result is not None and self.selection_result.is_selected
-
-    @property
-    def final_claims(self) -> List[ClaimCandidate]:
-        """Get the final valid claims from this processing."""
-        if self.decomposition_result:
-            return self.decomposition_result.valid_claims
-        return []
-
-    @property
-    def final_sentences(self) -> List[ClaimCandidate]:
-        """Get candidates that should become Sentence nodes."""
-        if self.decomposition_result:
-            return self.decomposition_result.sentence_nodes
-        return []

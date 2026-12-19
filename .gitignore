@@ -336,3 +336,4 @@ docs/claimify-extraction.plan.md
 .dspy-cache/
 examples/data/datasets/
 checkpoints/
+.vendor/

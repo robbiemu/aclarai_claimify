@@ -3,15 +3,11 @@ Tests for the main Claimify pipeline.
 Tests the ClaimifyPipeline orchestrator and end-to-end processing.
 """
 
-import os
 
-# Import the pipeline classes
-import sys
 from unittest.mock import Mock
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from aclarai_claimify.data_models import (
     ClaimifyConfig,
     ClaimifyContext,
