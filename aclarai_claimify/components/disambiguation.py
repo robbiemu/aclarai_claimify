@@ -5,25 +5,23 @@ of the Claimify pipeline as a stateless component.
 """
 
 import time
-from typing import Optional, Protocol
+from typing import Optional
 
 import dspy
 from json_repair import repair_json
 from pydantic import ValidationError
 
-from ..data_models import DisambiguationResult, SentenceChunk
-from ..llm_schemas import DisambiguationResponse
+from .. import stages
+from ..agents import LLMInterface
 from ..components.state import ClaimifyState
-from ..data_models import ClaimifyConfig
+from ..data_models import (
+    ClaimifyConfig,
+    DisambiguationResult,
+    SentenceChunk,
+    SourceChunk,
+)
+from ..llm_schemas import DisambiguationResponse, parse_reply
 from ..signatures import DisambiguationSignature
-
-
-class LLMInterface(Protocol):
-    """Protocol defining the interface for LLM interactions."""
-
-    def complete(self, prompt: str, **kwargs) -> str:
-        """Generate a completion for the given prompt."""
-        ... 
 
 
 class DisambiguationComponent:
@@ -83,7 +81,7 @@ class DisambiguationComponent:
             processing_time = time.time() - start_time
             error_msg = f"Error in disambiguation processing: {e}"
             new_state = state.model_copy()
-            new_state.errors.append(error_msg)
+            new_state.errors = [*state.errors, error_msg]
 
             # Create a default disambiguation result for error handling
             default_result = DisambiguationResult(
@@ -96,9 +94,7 @@ class DisambiguationComponent:
             return new_state
 
     def _llm_disambiguation(
-        self,
-        sentence: SentenceChunk,
-        context
+        self, sentence: SentenceChunk, context
     ) -> DisambiguationResult:
         """LLM-based disambiguation following the Claimify approach.
 
@@ -119,27 +115,15 @@ class DisambiguationComponent:
                     target_sentence=sentence.text,
                 )
             response_text = response.disambiguation_response_json.strip()
-            repaired_response = repair_json(response_text)
+            strict = isinstance(sentence, SourceChunk)
+            if not strict:
+                response_text = repair_json(response_text)
 
             # Parse JSON response using Pydantic model with proper error handling
             try:
-                result_data = DisambiguationResponse.model_validate_json(repaired_response)
-                disambiguated_text = result_data.disambiguated_text
-                changes_made = result_data.changes_made
-                confidence = result_data.confidence
-
-                # Apply confidence threshold - if LLM confidence is below threshold, use original text
-                if confidence < self.config.disambiguation_confidence_threshold:
-                    disambiguated_text = sentence.text
-                    changes_made = [
-                        f"LLM confidence {confidence:.2f} below threshold {self.config.disambiguation_confidence_threshold:.2f}, using original text"
-                    ]
-
-                return DisambiguationResult(
-                    original_sentence=sentence,
-                    disambiguated_text=disambiguated_text,
-                    changes_made=changes_made,
-                    confidence=confidence,
+                data = parse_reply(DisambiguationResponse, response_text, strict=strict)
+                return stages.disambiguation(
+                    sentence, data, self.config.disambiguation_confidence_threshold
                 )
             except ValidationError as e:
                 # Log detailed validation error for debugging
@@ -155,15 +139,4 @@ class DisambiguationComponent:
                 f"LLM disambiguation failed and no fallback available: {e}"
             ) from e
 
-    def _build_context_text(self, context) -> str:
-        """Build context text from surrounding sentences."""
-        parts = []
-        # Add preceding sentences
-        for i, sent in enumerate(context.preceding_sentences):
-            parts.append(f"[{-len(context.preceding_sentences) + i}] {sent.text}")
-        # Add current sentence marker
-        parts.append(f"[0] {context.current_sentence.text} ← TARGET")
-        # Add following sentences
-        for i, sent in enumerate(context.following_sentences):
-            parts.append(f"[{i + 1}] {sent.text}")
-        return "\n".join(parts)
+    _build_context_text = staticmethod(stages.context_text)

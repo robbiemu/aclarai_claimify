@@ -1,28 +1,25 @@
-"""Test that components can be imported correctly."""
+"""The original import paths remain aliases of the same classes and functions."""
+
+from importlib import import_module
 
 import pytest
 
-def test_component_imports():
-    """Test that all components can be imported."""
-    try:
-        from aclarai_claimify.components.state import ClaimifyState
-        from aclarai_claimify.components.selection import SelectionComponent
-        from aclarai_claimify.components.disambiguation import DisambiguationComponent
-        from aclarai_claimify.components.decomposition import DecompositionComponent
-        from aclarai_claimify.components.example import process_sentence_with_components, process_sentences_with_components
-    except ImportError as e:
-        pytest.fail(f"Failed to import components: {e}")
+import aclarai_claimify
 
-def test_main_imports():
-    """Test that components are exposed through main package."""
-    try:
-        from aclarai_claimify import (
-            ClaimifyState,
-            SelectionComponent,
-            DisambiguationComponent,
-            DecompositionComponent,
-            process_sentence_with_components,
-            process_sentences_with_components,
-        )
-    except ImportError as e:
-        pytest.fail(f"Failed to import from main package: {e}")
+pytest.importorskip("dspy")
+
+
+@pytest.mark.parametrize(
+    "module, name",
+    [
+        ("state", "ClaimifyState"),
+        ("selection", "SelectionComponent"),
+        ("disambiguation", "DisambiguationComponent"),
+        ("decomposition", "DecompositionComponent"),
+        ("example", "process_sentence_with_components"),
+        ("example", "process_sentences_with_components"),
+    ],
+)
+def test_component_imports(module, name):
+    implementation = import_module(f"aclarai_claimify.components.{module}")
+    assert getattr(aclarai_claimify, name) is getattr(implementation, name)

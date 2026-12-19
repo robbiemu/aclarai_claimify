@@ -7,7 +7,7 @@ the entire process of optimizing Claimify components using DSPy.
 import inspect
 import uuid
 from pathlib import Path
-from typing import Optional, List, Dict, Any, Callable
+from typing import Any, Callable, Dict, List, Optional
 
 try:
     import dspy
@@ -21,38 +21,21 @@ except ImportError as e:
 
 from ..data_models import ClaimifyConfig, OptimizationConfig
 from .artifacts import (
+    FewShotExample,
     OptimizerParams,
     ValidationMetrics,
-    FewShotExample,
-    save_artifact,
     create_artifact_dict,
+    save_artifact,
 )
-from .components import get_component_info, build_program, validate_component_examples
+from .components import build_program, get_component_info, validate_component_examples
 from .data import (
+    DataValidationError,
     load_jsonl_dataset,
-    validate_records_for_component,
     map_to_examples,
     split_examples,
-    DataValidationError,
+    validate_records_for_component,
 )
-
-
-class ModelConfigError(Exception):
-    """Raised when model configuration fails."""
-
-    pass
-
-
-class DSPyVersionError(Exception):
-    """Raised when DSPy version compatibility issues occur."""
-
-    pass
-
-
-class OptimizationError(Exception):
-    """Raised when DSPy optimization fails."""
-
-    pass
+from .errors import DSPyVersionError, ModelConfigError, OptimizationError
 
 
 def _adapt_metric_for_gepa(metric: Callable) -> Callable:

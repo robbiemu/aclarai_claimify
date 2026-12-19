@@ -5,35 +5,33 @@ by using powerful teacher models to produce structured outputs from raw text inp
 """
 
 import asyncio
-import faiss
 import importlib
 import json
-import numpy as np
 import re
 import sys
 import time
 import traceback
-import litellm
-from litellm import RateLimitError
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Dict, Optional
+
+import faiss
+import litellm
+import numpy as np
+from litellm import RateLimitError
 from tqdm import tqdm
 
 from ..data_models import ClaimifyConfig
 from ..utils.context import create_context_window
+from .errors import GenerationError
 from .failure_modes import (
-    DISAMBIGUATION_FAILURE_DESCRIPTIONS,
-    DISAMBIGUATION_FAILURE_MODES,
     DECOMPOSITION_FAILURE_DESCRIPTIONS,
     DECOMPOSITION_FAILURE_MODES,
+    DISAMBIGUATION_FAILURE_DESCRIPTIONS,
+    DISAMBIGUATION_FAILURE_MODES,
 )
-
-
-class GenerationError(Exception):
-    """Raised when dataset generation fails."""
-
-    pass
 
 
 class APICallError(Exception):
@@ -585,6 +583,17 @@ def _iter_curated_examples(data: Any, file_path: Path) -> list[dict[str, Any]]:
     return candidates
 
 
+@contextmanager
+def _dataset_output(path: Path):
+    """Do not publish incomplete files on validation, quota or model failure."""
+    path = Path(path)
+    with TemporaryDirectory(dir=path.parent) as directory:
+        staged = Path(directory) / "dataset.jsonl"
+        with staged.open("w", encoding="utf-8") as stream:
+            yield stream
+        staged.replace(path)
+
+
 def generate_dataset(
     input_path: Path,
     output_file: Path,
@@ -938,7 +947,7 @@ def generate_dataset(
     if max_examples is not None:
         jobs = jobs[:max_examples]
 
-    with open(output_file, "w", encoding="utf-8") as f_out:
+    with _dataset_output(output_file) as f_out:
 
         async def _execute_jobs() -> tuple[int, int, int, int]:
             nonlocal negative_counts
@@ -1014,16 +1023,14 @@ def generate_dataset(
 
             return successful, failed, positive_generated, negative_generated
 
-        try:
-            (
-                successful_examples,
-                failed_examples,
-                positive_examples,
-                negative_examples,
-            ) = asyncio.run(_execute_jobs())
-        except GenerationError as _exc:
-            f_out.close()
-            raise
+        (
+            successful_examples,
+            failed_examples,
+            positive_examples,
+            negative_examples,
+        ) = asyncio.run(_execute_jobs())
+        if not successful_examples:
+            raise GenerationError("Failed to generate any examples successfully")
 
         if include_negatives and component in {"disambiguation", "decomposition"}:
             mode_list = (
@@ -1058,14 +1065,11 @@ def generate_dataset(
     if include_negatives and component in {"disambiguation", "decomposition"}:
         print(f"   Negatives: {negative_examples}")
 
-    if successful_examples == 0:
-        raise GenerationError("Failed to generate any examples successfully")
-
 
 def main():
     """Main entry point for testing the module directly."""
     print("This module is intended to be used through the CLI.")
-    print("Use: aclarai-claimify generate-dataset --help")
+    print("Use optimizer generate-dataset --help")
 
 
 if __name__ == "__main__":

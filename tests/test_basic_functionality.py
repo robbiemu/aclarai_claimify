@@ -2,15 +2,10 @@
 Simple test to verify that the decoupled claimify package works correctly.
 """
 
-import sys
-import os
 
-# Add the project root to the path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
+from aclarai_claimify.config import load_claimify_config
 from aclarai_claimify.data_models import ClaimCandidate
 from aclarai_claimify.outputs import ClaimInput, SentenceInput
-from aclarai_claimify.config import load_claimify_config
 
 
 def test_basic_functionality():

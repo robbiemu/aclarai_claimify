@@ -6,7 +6,8 @@ pipeline, including input/output types and configuration models.
 
 import logging
 from enum import Enum
-from typing import List, Optional, Dict
+from typing import Dict, List, Optional
+
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
@@ -32,7 +33,22 @@ class SentenceChunk(BaseModel):
     sentence_index: int = Field(..., description="Position within the source")
 
 
-class ClaimifyContext(BaseModel):
+class SourceChunk(SentenceChunk):
+    """Bound to an exact occurrence. Stages must report failures explicitly."""
+
+    # The adapter owns the reference types. The standalone pipeline stays
+    # independent of contracts and never includes this value in a prompt.
+    origin: tuple[object, object] = Field(repr=False, exclude=True)
+
+
+class ContextWindow:
+    @property
+    def context_window_size(self) -> tuple[int, int]:
+        """Returns (p, f) context window size."""
+        return len(self.preceding_sentences), len(self.following_sentences)
+
+
+class ClaimifyContext(ContextWindow, BaseModel):
     """
     Context window for Claimify processing.
     Contains preceding and following sentences to provide context
@@ -46,11 +62,6 @@ class ClaimifyContext(BaseModel):
     following_sentences: List[SentenceChunk] = Field(
         default_factory=list, description="Following sentences (f sentences)"
     )
-
-    @property
-    def context_window_size(self) -> tuple[int, int]:
-        """Returns (p, f) context window size."""
-        return len(self.preceding_sentences), len(self.following_sentences)
 
 
 class SelectionResult(BaseModel):
@@ -91,7 +102,19 @@ class DisambiguationResult(BaseModel):
     )
 
 
-class ClaimCandidate(BaseModel):
+class CandidateCriteria:
+    @property
+    def passes_criteria(self) -> bool:
+        """Check if the claim meets all Claimify criteria."""
+        return self.is_atomic and self.is_self_contained and self.is_verifiable
+
+    @property
+    def node_type(self) -> NodeType:
+        """Determine the appropriate node type for this candidate."""
+        return NodeType.CLAIM if self.passes_criteria else NodeType.SENTENCE
+
+
+class ClaimCandidate(CandidateCriteria, BaseModel):
     """A candidate claim from the Decomposition stage."""
 
     text: str = Field(..., description="The claim candidate text")
@@ -112,29 +135,8 @@ class ClaimCandidate(BaseModel):
         None, description="Explanation of the quality evaluation"
     )
 
-    @property
-    def passes_criteria(self) -> bool:
-        """Check if the claim meets all Claimify criteria."""
-        return self.is_atomic and self.is_self_contained and self.is_verifiable
 
-    @property
-    def node_type(self) -> NodeType:
-        """Determine the appropriate node type for this candidate."""
-        return NodeType.CLAIM if self.passes_criteria else NodeType.SENTENCE
-
-
-class DecompositionResult(BaseModel):
-    """Result of the Decomposition stage."""
-
-    original_text: str = Field(..., description="The original text that was decomposed")
-    claim_candidates: List[ClaimCandidate] = Field(
-        default_factory=list,
-        description="List of claim candidates extracted from the sentence",
-    )
-    processing_time: Optional[float] = Field(
-        None, description="Time taken to process the decomposition"
-    )
-
+class DecompositionView:
     @property
     def valid_claims(self) -> List[ClaimCandidate]:
         """Get candidates that pass Claimify criteria."""
@@ -146,7 +148,49 @@ class DecompositionResult(BaseModel):
         return [claim for claim in self.claim_candidates if not claim.passes_criteria]
 
 
-class ClaimifyResult(BaseModel):
+class DecompositionResult(DecompositionView, BaseModel):
+    """Result of the Decomposition stage."""
+
+    original_text: str = Field(..., description="The original text that was decomposed")
+    claim_candidates: List[ClaimCandidate] = Field(
+        default_factory=list,
+        description="List of claim candidates extracted from the sentence",
+    )
+    processing_time: Optional[float] = Field(
+        None, description="Time taken to process the decomposition"
+    )
+
+
+class ResultView:
+    @property
+    def current_sentence(self) -> SentenceChunk:
+        return self.context.current_sentence
+
+    @property
+    def was_selected(self) -> bool:
+        return self.selection_result is not None and self.selection_result.is_selected
+
+    @property
+    def was_processed(self) -> bool:
+        """Check if the sentence was selected for processing."""
+        return self.was_selected
+
+    @property
+    def final_claims(self) -> List[ClaimCandidate]:
+        """Get the final valid claims from this processing."""
+        if self.decomposition_result:
+            return self.decomposition_result.valid_claims
+        return []
+
+    @property
+    def final_sentences(self) -> List[ClaimCandidate]:
+        """Get candidates that should become Sentence nodes."""
+        if self.decomposition_result:
+            return self.decomposition_result.sentence_nodes
+        return []
+
+
+class ClaimifyResult(ResultView, BaseModel):
     """Complete result of processing a sentence through the Claimify pipeline."""
 
     original_chunk: SentenceChunk
@@ -166,25 +210,6 @@ class ClaimifyResult(BaseModel):
     errors: List[str] = Field(
         default_factory=list, description="List of errors encountered during processing"
     )
-
-    @property
-    def was_processed(self) -> bool:
-        """Check if the sentence was selected for processing."""
-        return self.selection_result is not None and self.selection_result.is_selected
-
-    @property
-    def final_claims(self) -> List[ClaimCandidate]:
-        """Get the final valid claims from this processing."""
-        if self.decomposition_result:
-            return self.decomposition_result.valid_claims
-        return []
-
-    @property
-    def final_sentences(self) -> List[ClaimCandidate]:
-        """Get candidates that should become Sentence nodes."""
-        if self.decomposition_result:
-            return self.decomposition_result.sentence_nodes
-        return []
 
 
 class GenerateDatasetSemanticEmbedderConfig(BaseModel):
@@ -321,8 +346,18 @@ class AgentsConfig(BaseModel):
     )
 
 
+class StageModels:
+    def get_model_for_stage(self, stage: str) -> str:
+        """Get the configured model for a specific pipeline stage."""
+        stage_models = {
+            "selection": self.selection_model,
+            "disambiguation": self.disambiguation_model,
+            "decomposition": self.decomposition_model,
+        }
+        return stage_models.get(stage) or self.default_model
 
-class ClaimifyConfig(BaseModel):
+
+class ClaimifyConfig(StageModels, BaseModel):
     """Configuration for the Claimify pipeline."""
 
     # Context window parameters
@@ -404,15 +439,6 @@ class ClaimifyConfig(BaseModel):
     log_timing: bool = Field(
         default=True, description="Whether to log processing times"
     )
-
-    def get_model_for_stage(self, stage: str) -> str:
-        """Get the configured model for a specific pipeline stage."""
-        stage_models = {
-            "selection": self.selection_model,
-            "disambiguation": self.disambiguation_model,
-            "decomposition": self.decomposition_model,
-        }
-        return stage_models.get(stage) or self.default_model
 
 
 class OptimizationConfig(BaseModel):

@@ -3,12 +3,9 @@ Tests for Claimify pipeline data models.
 Tests the core data structures used throughout the Claimify pipeline.
 """
 
-import os
-import sys
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from aclarai_claimify.data_models import (
     ClaimCandidate,
     ClaimifyConfig,

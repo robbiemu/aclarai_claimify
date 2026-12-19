@@ -57,6 +57,11 @@ class ClaimInput(BaseModel):
         description="Unique identifier for the claim"
     )
 
+    @property
+    def claim_id(self) -> str:
+        """Legacy graph managers read this name when building a Claim."""
+        return self.id
+
 
 class SentenceInput(BaseModel):
     """
@@ -93,3 +98,8 @@ class SentenceInput(BaseModel):
         default_factory=lambda: f"sentence_{uuid.uuid4().hex}",
         description="Unique identifier for the sentence"
     )
+
+    @property
+    def sentence_id(self) -> str:
+        """Legacy graph managers read this name when building a Sentence."""
+        return self.id

@@ -1,30 +1,56 @@
 [build-system]
-requires = ["setuptools>=61", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = [
+    "hatchling==1.33.0; python_version >= '3.10'",
+    "hatchling==1.27.0; python_version < '3.10'",
+]
+build-backend = "hatchling.build"
 
 [project]
 name = "aclarai-claimify"
-version = "0.1.0"
+version = "0.2.0"
+description = "Optional three-stage claim extraction from raw text for aclarai."
+readme = "README.md"
 requires-python = ">=3.9"
-dependencies = [
-    "pydantic>=2.0.0",
-    "pyyaml",
-    "dspy-ai",
-    "json-repair>=0.51.0",
+license = "LGPL-3.0-only"
+license-files = ["LICENSE", "COPYING", "NOTICE"]
+authors = [{name = "aclarai contributors"}]
+keywords = ["aclarai", "knowledge-management", "evidence"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Programming Language :: Python :: 3 :: Only",
+    "Operating System :: POSIX",
+    "Operating System :: MacOS",
+    "Topic :: Text Processing",
 ]
+dependencies = ["pydantic>=2.3,<3", "PyYAML>=6"]
+
+[project.urls]
+Homepage = "https://github.com/robbiemu/aclarai"
+Source = "https://github.com/robbiemu/aclarai_claimify"
+Issues = "https://github.com/robbiemu/aclarai_claimify/issues"
+Changelog = "https://github.com/robbiemu/aclarai_claimify/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-dev = [
-    "pytest",
-    "attachments",
+contracts = ["aclarai-contracts==0.2.0; python_version >= '3.11'"]
+dev = ["pytest>=8", "attachments"]
+dspy = [
+    "dspy>=3.0.3,<4; python_version >= '3.10'",
+    "dspy>=2.6.27,<3; python_version < '3.10'",
+    "json-repair>=0.51.0; python_version >= '3.10'",
+    "json-repair==0.44.1; python_version < '3.10'",
 ]
 langgraph_example = [
+    "aclarai-claimify[optimization]==0.2.0",
     "langgraph",
+    "attachments",
+    "markdown-it-py",
 ]
 optimization = [
-    "litellm",
+    "aclarai-claimify[dspy]==0.2.0",
+    "litellm>=1.76.1",
     "rich>=13.0.0",
     "tqdm>=4.65.0",
+    "numpy>=1.24",
     "sentence-transformers",
     "faiss-cpu",
     "aiohttp>=3.12.15",
@@ -33,24 +59,21 @@ optimization = [
 [project.scripts]
 optimizer = "aclarai_claimify.optimization.cli:main"
 
-[tool.setuptools]
-packages = [
-    "aclarai_claimify",
-    "aclarai_claimify.components",
-    "aclarai_claimify.embeddings",
-    "aclarai_claimify.optimization",
-    "aclarai_claimify.optimization.tests",
-    "aclarai_claimify.prompts",
-    "aclarai_claimify.settings",
-    "aclarai_claimify.utils",
-]
-[tool.setuptools.package-data]
-"aclarai_claimify.settings" = ["*.yaml"]
-"aclarai_claimify" = ["../docs/*.md"]
+[tool.hatch.build]
+exclude = ["**/__pycache__", "**/*.pyc", "**/.DS_Store", "**/*.json", "**/*.jsonl"]
 
-[dependency-groups]
-optimization = [
-    "litellm>=1.76.1",
+[tool.hatch.build.targets.wheel]
+packages = ["aclarai_claimify"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/aclarai_claimify/**/*.py",
+    "/aclarai_claimify/components/README.md",
+    "/aclarai_claimify/prompts/**/*.yaml",
+    "/aclarai_claimify/settings/*.yaml",
+    "/tests/**/*.py",
+    "/conftest.py",
+    "/README.md", "/CHANGELOG.md", "/LICENSE", "/COPYING", "/NOTICE", "/pyproject.toml"
 ]
 
 [tool.pytest.ini_options]

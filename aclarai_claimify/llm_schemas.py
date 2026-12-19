@@ -1,5 +1,7 @@
+import json
 from typing import List, Optional
-from pydantic import BaseModel, Field, AliasChoices, field_validator
+
+from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
 
 
 class SelectionResponse(BaseModel):
@@ -103,7 +105,7 @@ class ClaimCandidateResponse(BaseModel):
         description="Whether the candidate passes all Claimify criteria",
     )
     confidence: Optional[float] = Field(
-        default=0.5,
+        default=None,
         ge=0.0,
         le=1.0,
         description="Confidence score for the candidate quality",
@@ -117,13 +119,80 @@ class ClaimCandidateResponse(BaseModel):
     )
 
 
+_CANDIDATE_KEYS = AliasChoices("claim_candidates", "claims", "candidates", "items")
+
+
 class DecompositionResponse(BaseModel):
     """Schema for Decomposition agent LLM response."""
 
     claim_candidates: List[ClaimCandidateResponse] = Field(
         default_factory=list,
-        validation_alias=AliasChoices(
-            "claim_candidates", "claims", "candidates", "items"
-        ),
+        validation_alias=_CANDIDATE_KEYS,
         description="List of claim candidates extracted from the sentence",
     )
+
+
+# The contracts path needs an explicit decision from each stage. Keep the
+# historical defaults and permissive parsing for plain sentence chunks.
+class _CheckedSelection(SelectionResponse, extra="forbid"):
+    pass
+
+
+class _CheckedDisambiguation(DisambiguationResponse, extra="forbid"):
+    @field_validator("changes_made", mode="before")
+    @classmethod
+    def coerce_changes(cls, v):
+        # Let the typed list reject malformed changes instead of stringifying them.
+        return v
+
+    @field_validator("disambiguated_text")
+    @classmethod
+    def nonempty_text(cls, text):
+        if not text.strip():
+            raise ValueError("missing disambiguated text")
+        return text
+
+
+class _CheckedCandidate(ClaimCandidateResponse, extra="forbid"):
+    @model_validator(mode="after")
+    def consistent_decision(self):
+        fields = self.model_fields_set
+        if (
+            not self.text.strip()
+            or not {"is_atomic", "is_self_contained", "is_verifiable"} <= fields
+        ):
+            raise ValueError("incomplete candidate evaluation")
+        passes = self.is_atomic and self.is_self_contained and self.is_verifiable
+        if "passes_criteria" in fields and self.passes_criteria != passes:
+            raise ValueError("contradictory candidate evaluation")
+        if "node_type" in fields and self.node_type.lower() != (
+            "claim" if passes else "sentence"
+        ):
+            raise ValueError("contradictory candidate type")
+        return self
+
+
+class _CheckedDecomposition(BaseModel, extra="forbid"):
+    claim_candidates: list[_CheckedCandidate] = Field(validation_alias=_CANDIDATE_KEYS)
+
+
+_CHECKED = {
+    SelectionResponse: _CheckedSelection,
+    DisambiguationResponse: _CheckedDisambiguation,
+    DecompositionResponse: _CheckedDecomposition,
+}
+
+
+def _unique_object(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate reply field")
+    return obj
+
+
+def parse_reply(schema, response: str, *, strict: bool):
+    """Reject ambiguous, partial or error-bearing replies at the typed boundary."""
+    if not strict:
+        return schema.model_validate_json(response)
+    payload = json.loads(response, object_pairs_hook=_unique_object)
+    return _CHECKED[schema].model_validate(payload, strict=True)

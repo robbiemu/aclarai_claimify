@@ -5,25 +5,18 @@ of the Claimify pipeline as a stateless component.
 """
 
 import time
-from typing import Optional, Protocol
+from typing import Optional
 
 import dspy
 from json_repair import repair_json
 from pydantic import ValidationError
 
-from ..data_models import DecompositionResult
-from ..llm_schemas import DecompositionResponse
+from .. import stages
+from ..agents import LLMInterface
 from ..components.state import ClaimifyState
-from ..data_models import ClaimifyConfig
+from ..data_models import ClaimifyConfig, DecompositionResult, SourceChunk
+from ..llm_schemas import DecompositionResponse, parse_reply
 from ..signatures import DecompositionSignature
-
-
-class LLMInterface(Protocol):
-    """Protocol defining the interface for LLM interactions."""
-
-    def complete(self, prompt: str, **kwargs) -> str:
-        """Generate a completion for the given prompt."""
-        ... 
 
 
 class DecompositionComponent:
@@ -56,13 +49,17 @@ class DecompositionComponent:
             Modified ClaimifyState with decomposition result
         """
         # Verify that the sentence was selected and disambiguated for processing
-        if not state.was_selected or state.disambiguation_result is None:
+        strict = isinstance(state.current_sentence, SourceChunk)
+        if (
+            not state.was_selected
+            or state.disambiguation_result is None
+            or (strict and state.errors)
+        ):
             # If not selected or disambiguated, don't process and return state unchanged
             return state
 
         start_time = time.time()
         disambiguated_text = state.disambiguation_result.disambiguated_text
-        original_sentence = state.current_sentence
 
         try:
             # LLM is required for decomposition processing
@@ -71,7 +68,7 @@ class DecompositionComponent:
                     "LLM is required for Decomposition component processing"
                 )
 
-            result = self._llm_decomposition(disambiguated_text)
+            result = self._llm_decomposition(disambiguated_text, strict=strict)
             processing_time = time.time() - start_time
             result.processing_time = processing_time
 
@@ -84,7 +81,7 @@ class DecompositionComponent:
             processing_time = time.time() - start_time
             error_msg = f"Error in decomposition processing: {e}"
             new_state = state.model_copy()
-            new_state.errors.append(error_msg)
+            new_state.errors = [*state.errors, error_msg]
 
             # Create a default decomposition result for error handling
             default_result = DecompositionResult(
@@ -95,7 +92,7 @@ class DecompositionComponent:
             new_state.decomposition_result = default_result
             return new_state
 
-    def _llm_decomposition(self, text: str) -> DecompositionResult:
+    def _llm_decomposition(self, text: str, *, strict=False) -> DecompositionResult:
         """LLM-based decomposition following the Claimify approach.
 
         This implements Stage 3: Decomposition from the Claimify pipeline, which:
@@ -112,58 +109,17 @@ class DecompositionComponent:
                     disambiguated_text=text,
                 )
             response_text = response.decomposition_response_json.strip()
-            repaired_response = repair_json(response_text)
+            if not strict:
+                response_text = repair_json(response_text)
 
             # Parse JSON response using Pydantic model with proper error handling
             try:
-                result_data = DecompositionResponse.model_validate_json(repaired_response)
-                claim_candidates = []
-                for candidate_data in result_data.claim_candidates:
-                    claim_text = candidate_data.text.strip()
-                    if not claim_text:
-                        continue
-
-                    # Get quality flags from LLM output
-                    is_atomic = candidate_data.is_atomic
-                    is_self_contained = candidate_data.is_self_contained
-                    is_verifiable = candidate_data.is_verifiable
-                    passes_criteria = candidate_data.passes_criteria
-                    reasoning = candidate_data.reasoning
-
-                    # Get confidence from LLM response or calculate based on quality flags
-                    confidence = candidate_data.confidence or 0.5
-                    if confidence is None:
-                        # Fallback calculation if LLM doesn't provide confidence
-                        if (
-                            passes_criteria
-                            and is_atomic
-                            and is_self_contained
-                            and is_verifiable
-                        ):
-                            confidence = 0.9
-                        elif sum([is_atomic, is_self_contained, is_verifiable]) >= 2:
-                            confidence = 0.6
-                        else:
-                            confidence = 0.3
-
-                    # Apply confidence threshold - only include candidates above threshold
-                    if confidence >= self.config.decomposition_confidence_threshold:
-                        # Import here to avoid circular imports
-                        from ..data_models import ClaimCandidate
-
-                        candidate = ClaimCandidate(
-                            text=claim_text,
-                            is_atomic=is_atomic,
-                            is_self_contained=is_self_contained,
-                            is_verifiable=is_verifiable,
-                            confidence=confidence,
-                            reasoning=reasoning,
-                        )
-                        claim_candidates.append(candidate)
-
-                return DecompositionResult(
-                    original_text=text,
-                    claim_candidates=claim_candidates,
+                data = parse_reply(DecompositionResponse, response_text, strict=strict)
+                return stages.decomposition(
+                    text,
+                    data,
+                    self.config.decomposition_confidence_threshold,
+                    report_estimate=False,
                 )
             except ValidationError as e:
                 # Log detailed validation error for debugging

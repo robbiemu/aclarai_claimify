@@ -8,6 +8,7 @@ import logging
 import time
 from typing import Any, Dict, List, Optional
 
+from . import data_models, stages
 from .agents import (
     DecompositionAgent,
     DisambiguationAgent,
@@ -34,6 +35,11 @@ class ClaimifyPipeline:
     Supports model injection and context windowing as per the architecture requirements.
     """
 
+    models = data_models
+    selection_type = SelectionAgent
+    disambiguation_type = DisambiguationAgent
+    decomposition_type = DecompositionAgent
+
     def __init__(
         self,
         config: Optional[ClaimifyConfig] = None,
@@ -49,14 +55,16 @@ class ClaimifyPipeline:
             disambiguation_llm: LLM instance for Disambiguation stage
             decomposition_llm: LLM instance for Decomposition stage
         """
-        self.config = config or ClaimifyConfig()
+        self.config = config or self.models.ClaimifyConfig()
         self.logger = logging.getLogger(f"{__name__}.ClaimifyPipeline")
         # Initialize agents with their respective LLMs
-        self.selection_agent = SelectionAgent(llm=selection_llm, config=self.config)
-        self.disambiguation_agent = DisambiguationAgent(
+        self.selection_agent = self.selection_type(
+            llm=selection_llm, config=self.config
+        )
+        self.disambiguation_agent = self.disambiguation_type(
             llm=disambiguation_llm, config=self.config
         )
-        self.decomposition_agent = DecompositionAgent(
+        self.decomposition_agent = self.decomposition_type(
             llm=decomposition_llm, config=self.config
         )
         self.logger.info(
@@ -120,7 +128,7 @@ class ClaimifyPipeline:
                 )
                 # Create error result
                 context = self._build_context_window(sentence, sentences, i)
-                error_result = ClaimifyResult(
+                error_result = self.models.ClaimifyResult(
                     original_chunk=sentence,
                     context=context,
                     errors=[f"Pipeline error: {e}"],
@@ -156,7 +164,7 @@ class ClaimifyPipeline:
         """
         sentence = context.current_sentence
         start_time = time.time()
-        result = ClaimifyResult(
+        result = self.models.ClaimifyResult(
             original_chunk=sentence,
             context=context,
         )
@@ -234,19 +242,10 @@ class ClaimifyPipeline:
         Returns:
             ClaimifyContext with context window
         """
-        # Get preceding sentences (p)
-        start_p = max(0, current_index - self.config.context_window_p)
-        preceding = all_sentences[start_p:current_index]
-        # Get following sentences (f)
-        end_f = min(
-            len(all_sentences), current_index + 1 + self.config.context_window_f
+        context = stages.build_context_window(
+            current_sentence, all_sentences, current_index, self.config, self.models
         )
-        following = all_sentences[current_index + 1 : end_f]
-        context = ClaimifyContext(
-            current_sentence=current_sentence,
-            preceding_sentences=preceding,
-            following_sentences=following,
-        )
+        preceding, following = context.preceding_sentences, context.following_sentences
         self.logger.debug(
             f"[pipeline.ClaimifyPipeline._build_context_window] Built context window: p={len(preceding)}, f={len(following)}",
             extra={

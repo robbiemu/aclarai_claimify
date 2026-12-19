@@ -1,31 +1,28 @@
 """Unit tests for the core compilation pipeline."""
 
-import sys
-import os
-import tempfile
+import json
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch, MagicMock, PropertyMock
-import json
+from unittest.mock import MagicMock, patch
+
 import pytest
 
-# Add the project root to sys.path so we can import the modules
-sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
+pytest.importorskip("dspy")
 
 from aclarai_claimify.data_models import ClaimifyConfig, OptimizationConfig
 from aclarai_claimify.optimization.artifacts import ValidationMetrics
 from aclarai_claimify.optimization.compile import (
+    DataValidationError,
+    DSPyVersionError,
+    ModelConfigError,
+    OptimizationError,
     _adapt_metric_for_gepa,
-    _initialize_models,
-    _run_optimizer,
     _evaluate_program,
     _extract_few_shots,
     _extract_system_prompt,
+    _initialize_models,
+    _run_optimizer,
     compile_component,
-    ModelConfigError,
-    DSPyVersionError,
-    OptimizationError,
-    DataValidationError,
 )
 from aclarai_claimify.optimization.components import _score_decomposition_output
 
@@ -495,10 +492,8 @@ class TestCompileComponent:
     @patch("aclarai_claimify.optimization.compile._extract_system_prompt")
     @patch("aclarai_claimify.optimization.compile.create_artifact_dict")
     @patch("aclarai_claimify.optimization.compile.save_artifact")
-    @patch("tempfile.NamedTemporaryFile")
     def test_compile_component_success(
         self,
-        mock_temp_file,
         mock_save,
         mock_create,
         mock_extract_prompt,
@@ -515,17 +510,6 @@ class TestCompileComponent:
         mock_get_component,
     ):
         """Test successful compilation of a component."""
-        # Mock the temporary file
-        mock_temp_config = MagicMock()
-        mock_temp_config.name = "/tmp/test_config.yaml"
-        mock_temp_file.return_value.__enter__.return_value = mock_temp_config
-
-        # Write a temporary config file
-        with open("/tmp/test_config.yaml", "w") as f:
-            f.write(
-                "optimizer_name: bootstrap-fewshot\nparams:\n  max_bootstrapped_demos: 8\n  max_labeled_demos: 40"
-            )
-
         # Mock all dependencies
         mock_signature = MagicMock()
         mock_signature.input_fields = {"context_text": "str", "target_sentence": "str"}
@@ -557,29 +541,25 @@ class TestCompileComponent:
         mock_extract_prompt.return_value = "Test prompt"
         mock_create.return_value = {"test": "artifact"}
 
-        # Create a proper mock optimizer config with required attributes
-        mock_optimizer_config = MagicMock(spec=OptimizationConfig)
-        mock_optimizer_config.optimizer_name = "bootstrap-fewshot"
-        mock_optimizer_config.params = {"max_bootstrapped_demos": 8, "max_labeled_demos": 40}
-        mock_optimizer_config.dict.return_value = {
-            "optimizer_name": "bootstrap-fewshot",
-            "params": {"max_bootstrapped_demos": 8, "max_labeled_demos": 40}
-        }
+        mock_optimizer_config = OptimizationConfig(
+            optimizer_name="bootstrap-fewshot",
+            params={"max_bootstrapped_demos": 8, "max_labeled_demos": 40},
+        )
 
         # Test compilation
         compile_component(
             component="selection",
-            train_path=Path("/tmp/train.jsonl"),
+            train_path=Path("train.jsonl"),
             student_model="gpt-3.5-turbo",
             teacher_model="gpt-4o",
-            output_path=Path("/tmp/output.json"),
+            output_path=Path("output.json"),
             claimify_config=MagicMock(spec=ClaimifyConfig),
             optimizer_config=mock_optimizer_config,
         )
 
         # Verify all the calls were made
         mock_get_component.assert_called_once_with("selection")
-        mock_load_dataset.assert_called_once_with(Path("/tmp/train.jsonl"))
+        mock_load_dataset.assert_called_once_with(Path("train.jsonl"))
         mock_validate_records.assert_called_once()
         mock_map_examples.assert_called_once()
         mock_validate_examples.assert_called_once()
@@ -595,15 +575,8 @@ class TestCompileComponent:
         assert create_kwargs.get('program_style') == 'cot'
         assert create_kwargs.get('dspy_serialized') is None
         mock_save.assert_called_once_with(
-            {"test": "artifact"}, Path("/tmp/output.json")
+            {"test": "artifact"}, Path("output.json")
         )
-
-        # Clean up
-        try:
-            os.remove("/tmp/test_config.yaml")
-        except:
-            pass
-
 
 class DummyExample:
     def inputs(self):
@@ -833,10 +806,10 @@ class TestDecompositionMetric:
             with pytest.raises(DataValidationError):
                 compile_component(
                     component="selection",
-                    train_path=Path("/tmp/train.jsonl"),
+                    train_path=Path("train.jsonl"),
                     student_model="gpt-3.5-turbo",
                     teacher_model="gpt-4o",
-                    output_path=Path("/tmp/output.json"),
+                    output_path=Path("output.json"),
                     claimify_config=MagicMock(spec=ClaimifyConfig),
                     optimizer_config=mock_optimizer_config,
                 )
