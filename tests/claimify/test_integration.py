@@ -361,6 +361,18 @@ class TestCreateGraphManagerFromConfigStructure:
         sentence = sentence_inputs[0]
         assert sentence.text == "This is ambiguous."
 
+        # The legacy graph manager's from_input factories read the named IDs.
+        class Manager:
+            def create_claims(self, inputs):
+                return [row.claim_id for row in inputs if row.claim_id == row.id]
+
+            def create_sentences(self, inputs):
+                return [row.sentence_id for row in inputs if row.sentence_id == row.id]
+
+        assert integration.persist_claimify_results([result], Manager()) == (1, 1, [])
+        assert "claim_id" not in claim.model_dump()
+        assert "sentence_id" not in sentence.model_dump()
+
     def test_convert_unprocessed_result(self, integration, test_chunk, test_context):
         """Test conversion of result that was not processed."""
         # Create a result where selection rejected the sentence

@@ -14,6 +14,8 @@ class SelectionSignature(dspy.Signature):
     """Signature for the Selection stage of the Claimify pipeline.
 
     Determines if a sentence contains verifiable factual information suitable for claim extraction.
+    Return a JSON object with boolean "selected", numeric "confidence" from 0 to 1
+    and a short "reasoning" string.
     """
 
     instructions: ClassVar[str] = (
@@ -63,6 +65,9 @@ class DisambiguationSignature(dspy.Signature):
     """Signature for the Disambiguation stage of the Claimify pipeline.
 
     Rewrites sentences to remove ambiguities and add context.
+    Preserve meaning and scope using only the given context. Return a JSON object
+    with nonblank "disambiguated_text", a "changes_made" list of strings and
+    numeric "confidence" from 0 to 1.
     """
 
     instructions: ClassVar[str] = (
@@ -104,45 +109,15 @@ class DisambiguationSignature(dspy.Signature):
 
 
 class DecompositionSignature(dspy.Signature):
-    """Signature for the Decomposition stage of the Claimify pipeline.
+    """Decompose disambiguated_text into atomic, self-contained, verifiable claims.
 
-    Breaks disambiguated sentences into atomic, self-contained claims.
+    Preserve qualifiers and scope. Use only facts supported by the input.
+    Return a JSON object with a "claim_candidates" array. Each candidate needs
+    "text" and boolean "is_atomic", "is_self_contained" and "is_verifiable" flags.
+    Set "passes_criteria" to their conjunction, "node_type" to "Claim" when
+    all three hold or "Sentence" otherwise, and "confidence" to a number from
+    0 to 1. If no candidates can be extracted, return {"claim_candidates":[]}.
     """
-
-    instructions: ClassVar[str] = (
-        "You are the Disambiguation stage of the Claimify pipeline.\n\n"
-        "Your task is NOT to rewrite by default, but to determine whether the target sentence "
-        "contains ambiguity that can be resolved using ONLY the provided context_text.\n\n"
-        "Decision rule:\n"
-        "- If the target sentence is already clear, self-contained, and unambiguous given the context, "
-        "return it EXACTLY as-is.\n"
-        "- Only rewrite if there is a specific, resolvable ambiguity (e.g., unclear pronoun, missing antecedent) "
-        "that the context explicitly resolves.\n\n"
-        "Inputs\n"
-        "- context_text: A short passage that may contain antecedents or clarifying details.\n"
-        "- target_sentence: The sentence to evaluate and possibly disambiguate.\n\n"
-        "Output format (JSON only)\n"
-        "{\n"
-        '  "disambiguated_text": "<the original sentence if no change needed, otherwise a minimally edited version>",\n'
-        '  "changes_made": ["<brief bullet for each change, or empty list if none>"],\n'
-        '  "confidence": <float between 0 and 1>\n'
-        "}\n\n"
-        "Core principles\n"
-        "1) Default to NO CHANGE\n"
-        "- The safest and most correct output is often the original sentence.\n"
-        "- Do not rewrite for style, fluency, emphasis, or perceived 'clarity' unless a genuine ambiguity exists.\n\n"
-        "2) Minimal, context-grounded edits only\n"
-        "- If you do edit, changes must be minimal and based SOLELY on explicit information in context_text.\n"
-        "- Replace ambiguous pronouns/demonstratives (it, they, this, etc.) ONLY with antecedents directly present in context.\n"
-        "- Never invent entities, roles, causes, or relationships.\n"
-        "- Never add explanatory clauses, definitions, or inferred context.\n\n"
-        "3) Preserve meaning and form strictly\n"
-        "- Do not alter modality, tense, tone, or claim strength.\n"
-        "- Do not retain document-relative referents like ‘the thesis,’ ‘this paper,’ or ‘these methods’ unless they can be grounded in explicit context."
-        "- The output must be logically entailed by the original + context—nothing more.\n\n"
-        "Remember: If in doubt, DO NOTHING. Return the original sentence with an empty changes_made list.\n"
-        "Respond with valid JSON only."
-    )
 
     disambiguated_text = dspy.InputField(
         desc="The disambiguated sentence text to decompose into claims"

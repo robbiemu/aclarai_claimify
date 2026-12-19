@@ -24,6 +24,7 @@ from .llm_schemas import (
     DecompositionResponse,
     DisambiguationResponse,
     SelectionResponse,
+    parse_reply,
 )
 from .prompts import completion_prompt
 
@@ -44,6 +45,9 @@ class BaseClaimifyAgent:
     models = data_models
     raise_on_error = False
     _build_context_text = staticmethod(stages.context_text)
+
+    def _strict(self, sentence: SentenceChunk) -> bool:
+        return self.raise_on_error or isinstance(sentence, data_models.SourceChunk)
 
     def __init__(
         self,
@@ -128,7 +132,7 @@ class SelectionAgent(BaseClaimifyAgent):
             self._log_timing("selection", processing_time)
             return result
         except Exception as e:
-            if self.raise_on_error:
+            if self._strict(sentence):
                 raise RuntimeError("Claimify stage failed") from e
             processing_time = time.time() - start_time
             self.logger.error(
@@ -147,8 +151,12 @@ class SelectionAgent(BaseClaimifyAgent):
             )
 
     @staticmethod
-    def _parse_selection(response, _target):
-        return SelectionResponse.model_validate_json(response)
+    def _parse_selection(response, sentence):
+        return parse_reply(
+            SelectionResponse,
+            response,
+            strict=isinstance(sentence, data_models.SourceChunk),
+        )
 
     def _llm_selection(self, context: ClaimifyContext) -> SelectionResult:
         """
@@ -223,7 +231,7 @@ class DisambiguationAgent(BaseClaimifyAgent):
             self._log_timing("disambiguation", processing_time)
             return result
         except Exception as e:
-            if self.raise_on_error:
+            if self._strict(sentence):
                 raise RuntimeError("Claimify stage failed") from e
             processing_time = time.time() - start_time
             self.logger.error(
@@ -242,8 +250,12 @@ class DisambiguationAgent(BaseClaimifyAgent):
             )
 
     @staticmethod
-    def _parse_disambiguation(response, _target):
-        return DisambiguationResponse.model_validate_json(response)
+    def _parse_disambiguation(response, sentence):
+        return parse_reply(
+            DisambiguationResponse,
+            response,
+            strict=isinstance(sentence, data_models.SourceChunk),
+        )
 
     def _llm_disambiguation(
         self, sentence: SentenceChunk, context: ClaimifyContext
@@ -310,7 +322,10 @@ class DecompositionAgent(BaseClaimifyAgent):
             # LLM is required for decomposition processing
             if self.llm is None:
                 raise ValueError("LLM is required for Decomposition agent processing")
-            result = self._llm_decomposition(disambiguated_text)
+            result = self._llm_decomposition(
+                disambiguated_text,
+                strict=isinstance(_original_sentence, data_models.SourceChunk),
+            )
             processing_time = time.time() - start_time
             result.processing_time = processing_time
             # Log results
@@ -329,7 +344,7 @@ class DecompositionAgent(BaseClaimifyAgent):
             self._log_timing("decomposition", processing_time)
             return result
         except Exception as e:
-            if self.raise_on_error:
+            if self._strict(_original_sentence):
                 raise RuntimeError("Claimify stage failed") from e
             processing_time = time.time() - start_time
             self.logger.error(
@@ -350,7 +365,7 @@ class DecompositionAgent(BaseClaimifyAgent):
     def _parse_decomposition(response, _target):
         return DecompositionResponse.model_validate_json(response)
 
-    def _llm_decomposition(self, text: str) -> DecompositionResult:
+    def _llm_decomposition(self, text: str, *, strict=False) -> DecompositionResult:
         """
         LLM-based decomposition following the Claimify approach.
         This implements Stage 3: Decomposition from the Claimify pipeline, which:
@@ -370,13 +385,18 @@ class DecompositionAgent(BaseClaimifyAgent):
             ).strip()
             # Parse JSON response using Pydantic model
             try:
-                data = self._parse_decomposition(response, text)
+                data = (
+                    parse_reply(DecompositionResponse, response, strict=True)
+                    if strict
+                    else self._parse_decomposition(response, text)
+                )
                 return stages.decomposition(
                     text,
                     data,
                     self.config.decomposition_confidence_threshold,
                     self.models,
-                    report_estimate=self.report_estimate,
+                    # A filtering heuristic is not model-supplied confidence.
+                    report_estimate=self.report_estimate and not strict,
                 )
             except Exception as e:
                 raise ValueError(f"Invalid JSON response from LLM: {e}") from e

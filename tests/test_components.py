@@ -253,3 +253,54 @@ def test_component_chaining():
         assert state.decomposition_result is not None
         assert len(state.final_claims) == 1
         assert state.final_claims[0].text == "The system failed."
+
+
+def test_dspy_instructions_request_the_expected_stage_fields():
+    from aclarai_claimify.signatures import (
+        DecompositionSignature,
+        DisambiguationSignature,
+        SelectionSignature,
+    )
+
+    assert '"selected"' in SelectionSignature.instructions
+    assert '"disambiguated_text"' in DisambiguationSignature.instructions
+    assert '"claim_candidates"' in DecompositionSignature.instructions
+
+
+@pytest.mark.parametrize(
+    "rewrite,reply,expected,called",
+    [
+        ("", '{"claim_candidates":[]}', "failed", False),
+        ("The system failed.", "{}", "failed", True),
+        ("The system failed.", '{"claim_candidates":[]', "failed", True),
+        ("The system failed.", '{"claim_candidates":[]}', "complete", True),
+    ],
+)
+def test_typed_dspy_replies_are_not_repaired_into_abstentions(
+    rewrite, reply, expected, called
+):
+    contracts = pytest.importorskip("aclarai_contracts")
+    from aclarai_claimify.adapter import extract
+
+    ref = contracts.Ref(contracts.Scope("neo4j", "lab"), "doc", "raw", "rev")
+    part = contracts.Passage("doc", "rev", "It failed.", 0, 10)
+    doc = contracts.Document(ref, "paper", (part,))
+    selection = Mock(return_value=Mock(selection_response_json='{"selected":true}'))
+    disambiguation = Mock(
+        return_value=Mock(
+            disambiguation_response_json=f'{{"disambiguated_text":"{rewrite}"}}'
+        )
+    )
+    decomposition = Mock(return_value=Mock(decomposition_response_json=reply))
+    with patch("dspy.Predict", side_effect=[selection, disambiguation, decomposition]):
+        answer = extract(
+            doc,
+            selection_llm=MockLLM(),
+            disambiguation_llm=MockLLM(),
+            decomposition_llm=MockLLM(),
+        )
+    assert answer.status.value == expected
+    assert decomposition.called == called
+    assert [x.kind for x in answer.items] == (
+        ["sentence"] if expected == "complete" else []
+    )

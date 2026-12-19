@@ -95,14 +95,29 @@ assert answer.items[0].kind == "candidate"
 assert answer.items[0].metadata["claimify"]["original"] == chunk.text
 ```
 
-This example has no database connection. The adapter preserves source identity,
-revision, half-open passage spans, speaker and original text. Failed stages
-produce a failed answer. A valid rejection returns the original sentence.
-`candidates(document, states)` adapts completed states without invoking a model.
-Existing Hindsight knowledge returns an unsupported answer before invoking
-any stage. In the client, pass the same options plus `"engine": "completion"`
-in the `extraction` dictionary of `aclarai.raw.import_source` for authorized raw
-material.
+This example has no database connection. In the client, pass the same options
+plus `"engine": "completion"` in the `extraction` dictionary of
+`aclarai.raw.import_source` for authorized raw material. Existing Hindsight
+knowledge returns `UNSUPPORTED` before any stage runs.
+
+The adapter checks all passages before invoking a model. Each nonblank passage
+must match the document revision. Its half-open span counts Python characters
+and must fit inside the document span when supplied. Gaps are allowed. A path
+may identify a section or file. The document reference supplies the source ID.
+Callers remain responsible for checking the text against the original source.
+
+When adapting completed states with `candidates(document, states)`, build them
+from `chunks(document)` and keep the chunks in memory. Their source reference,
+span, speaker and original text pin the input occurrence. Reusing a state from
+a different occurrence or decomposing a different input returns `STALE`.
+The lower-level `chunks` helper raises `ValueError` on an ineligible document.
+
+Both engines require a valid stage reply for these chunks. Malformed, extra
+or contradictory fields return `FAILED`. Decomposition must supply a
+`claim_candidates` array (`claims`, `candidates` and `items` are accepted
+aliases). Each entry needs text and boolean `is_atomic`, `is_self_contained`
+and `is_verifiable` flags. Explicit selection rejection or an empty array
+returns the original sentence with `COMPLETE`.
 
 ## Upgrading from 0.1
 
@@ -116,6 +131,8 @@ material.
   graph-manager constructor. Standalone models retain Pydantic validation.
   Standalone `ClaimifyGraphIntegration().persist_claimify_results(results,
   graph_manager=manager)` requires explicit graph access to persist anything.
+  Standalone outputs expose read-only `claim_id` and `sentence_id` aliases
+  for graph managers. The serialized field remains `id`.
 - Both prompt formats and both configuration files ship as package resources.
   `load_claimify_config(override_path="settings/config.yaml")` in
   `aclarai_claimify.config` merges overrides with the packaged settings.

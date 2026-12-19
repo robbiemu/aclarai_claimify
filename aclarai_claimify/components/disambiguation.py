@@ -14,8 +14,13 @@ from pydantic import ValidationError
 from .. import stages
 from ..agents import LLMInterface
 from ..components.state import ClaimifyState
-from ..data_models import ClaimifyConfig, DisambiguationResult, SentenceChunk
-from ..llm_schemas import DisambiguationResponse
+from ..data_models import (
+    ClaimifyConfig,
+    DisambiguationResult,
+    SentenceChunk,
+    SourceChunk,
+)
+from ..llm_schemas import DisambiguationResponse, parse_reply
 from ..signatures import DisambiguationSignature
 
 
@@ -110,11 +115,13 @@ class DisambiguationComponent:
                     target_sentence=sentence.text,
                 )
             response_text = response.disambiguation_response_json.strip()
-            repaired_response = repair_json(response_text)
+            strict = isinstance(sentence, SourceChunk)
+            if not strict:
+                response_text = repair_json(response_text)
 
             # Parse JSON response using Pydantic model with proper error handling
             try:
-                data = DisambiguationResponse.model_validate_json(repaired_response)
+                data = parse_reply(DisambiguationResponse, response_text, strict=strict)
                 return stages.disambiguation(
                     sentence, data, self.config.disambiguation_confidence_threshold
                 )

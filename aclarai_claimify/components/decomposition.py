@@ -14,8 +14,8 @@ from pydantic import ValidationError
 from .. import stages
 from ..agents import LLMInterface
 from ..components.state import ClaimifyState
-from ..data_models import ClaimifyConfig, DecompositionResult
-from ..llm_schemas import DecompositionResponse
+from ..data_models import ClaimifyConfig, DecompositionResult, SourceChunk
+from ..llm_schemas import DecompositionResponse, parse_reply
 from ..signatures import DecompositionSignature
 
 
@@ -49,7 +49,12 @@ class DecompositionComponent:
             Modified ClaimifyState with decomposition result
         """
         # Verify that the sentence was selected and disambiguated for processing
-        if not state.was_selected or state.disambiguation_result is None:
+        strict = isinstance(state.current_sentence, SourceChunk)
+        if (
+            not state.was_selected
+            or state.disambiguation_result is None
+            or (strict and state.errors)
+        ):
             # If not selected or disambiguated, don't process and return state unchanged
             return state
 
@@ -63,7 +68,7 @@ class DecompositionComponent:
                     "LLM is required for Decomposition component processing"
                 )
 
-            result = self._llm_decomposition(disambiguated_text)
+            result = self._llm_decomposition(disambiguated_text, strict=strict)
             processing_time = time.time() - start_time
             result.processing_time = processing_time
 
@@ -87,7 +92,7 @@ class DecompositionComponent:
             new_state.decomposition_result = default_result
             return new_state
 
-    def _llm_decomposition(self, text: str) -> DecompositionResult:
+    def _llm_decomposition(self, text: str, *, strict=False) -> DecompositionResult:
         """LLM-based decomposition following the Claimify approach.
 
         This implements Stage 3: Decomposition from the Claimify pipeline, which:
@@ -104,11 +109,12 @@ class DecompositionComponent:
                     disambiguated_text=text,
                 )
             response_text = response.decomposition_response_json.strip()
-            repaired_response = repair_json(response_text)
+            if not strict:
+                response_text = repair_json(response_text)
 
             # Parse JSON response using Pydantic model with proper error handling
             try:
-                data = DecompositionResponse.model_validate_json(repaired_response)
+                data = parse_reply(DecompositionResponse, response_text, strict=strict)
                 return stages.decomposition(
                     text,
                     data,

@@ -5,12 +5,50 @@ and persist them to the knowledge graph.
 """
 
 import logging
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Protocol, Sequence, Tuple
 
-from .data_models import ClaimCandidate, ClaimifyResult, SentenceChunk
+from .data_models import ClaimCandidate
 from .outputs import ClaimInput, SentenceInput
 
 logger = logging.getLogger(__name__)
+
+
+class SourceSentence(Protocol):
+    @property
+    def text(self) -> str: ...
+
+    @property
+    def source_id(self) -> str: ...
+
+    @property
+    def chunk_id(self) -> str: ...
+
+
+class ExtractionResult(Protocol):
+    """Structural view shared by native results and legacy dataclass results."""
+
+    @property
+    def original_chunk(self) -> SourceSentence: ...
+
+    @property
+    def decomposition_result(self) -> object: ...
+
+    @property
+    def was_processed(self) -> bool: ...
+
+    @property
+    def final_claims(self) -> Sequence[ClaimCandidate]: ...
+
+    @property
+    def final_sentences(self) -> Sequence[ClaimCandidate]: ...
+
+
+class GraphInput(Protocol):
+    @property
+    def block_id(self) -> str: ...
+
+    @property
+    def text(self) -> str: ...
 
 
 class ClaimifyGraphIntegration:
@@ -25,11 +63,11 @@ class ClaimifyGraphIntegration:
     """
 
     # The original service uses graph-specific constructors with different IDs.
-    claim_type = ClaimInput
-    sentence_type = SentenceInput
+    claim_type: Callable[..., GraphInput] = ClaimInput
+    sentence_type: Callable[..., GraphInput] = SentenceInput
 
     def persist_claimify_results(
-        self, results: List[ClaimifyResult], graph_manager=None
+        self, results: Sequence[ExtractionResult], graph_manager=None
     ) -> Tuple[int, int, List[str]]:
         """
         Persist Claimify pipeline results to Neo4j.
@@ -92,8 +130,8 @@ class ClaimifyGraphIntegration:
         return claims_created, sentences_created, errors
 
     def _convert_result_to_inputs(
-        self, result: ClaimifyResult
-    ) -> Tuple[List[ClaimInput], List[SentenceInput]]:
+        self, result: ExtractionResult
+    ) -> Tuple[List[GraphInput], List[GraphInput]]:
         """
         Convert a single ClaimifyResult to Neo4j input objects.
         Args:
@@ -130,8 +168,8 @@ class ClaimifyGraphIntegration:
         return claim_inputs, sentence_inputs
 
     def _create_claim_input(
-        self, claim_candidate: ClaimCandidate, source_chunk: SentenceChunk
-    ) -> ClaimInput:
+        self, claim_candidate: ClaimCandidate, source_chunk: SourceSentence
+    ) -> GraphInput:
         """
         Create a ClaimInput from a ClaimCandidate.
         Args:
@@ -155,9 +193,9 @@ class ClaimifyGraphIntegration:
     def _create_sentence_input(
         self,
         sentence_candidate: ClaimCandidate,
-        source_chunk: SentenceChunk,
+        source_chunk: SourceSentence,
         rejection_reason: Optional[str] = None,
-    ) -> SentenceInput:
+    ) -> GraphInput:
         """
         Create a SentenceInput from a rejected ClaimCandidate.
         Args:
@@ -178,8 +216,8 @@ class ClaimifyGraphIntegration:
         )
 
     def _create_sentence_input_from_chunk(
-        self, source_chunk: SentenceChunk, rejection_reason: Optional[str] = None
-    ) -> SentenceInput:
+        self, source_chunk: SourceSentence, rejection_reason: Optional[str] = None
+    ) -> GraphInput:
         """
         Create a SentenceInput directly from a sentence chunk.
         Args:

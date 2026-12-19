@@ -14,8 +14,8 @@ from pydantic import ValidationError
 from .. import stages
 from ..agents import LLMInterface
 from ..components.state import ClaimifyState
-from ..data_models import ClaimifyConfig, SelectionResult
-from ..llm_schemas import SelectionResponse
+from ..data_models import ClaimifyConfig, SelectionResult, SourceChunk
+from ..llm_schemas import SelectionResponse, parse_reply
 from ..signatures import SelectionSignature
 
 
@@ -101,12 +101,15 @@ class SelectionComponent:
                     target_sentence=sentence.text,
                 )
             response_text = response.selection_response_json.strip()
-            repaired_response = repair_json(response_text)
+            strict = isinstance(sentence, SourceChunk)
+            if not strict:
+                response_text = repair_json(response_text)
 
             # Parse JSON response using Pydantic model with proper error handling
             try:
-                data = SelectionResponse.model_validate_json(repaired_response)
-                data.confidence = data.confidence or 0.5  # Historical DSPy default
+                data = parse_reply(SelectionResponse, response_text, strict=strict)
+                if not strict:
+                    data.confidence = data.confidence or 0.5  # Historical DSPy default
                 return stages.selection(
                     sentence, data, self.config.selection_confidence_threshold
                 )

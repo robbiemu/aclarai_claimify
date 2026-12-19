@@ -33,6 +33,14 @@ class SentenceChunk(BaseModel):
     sentence_index: int = Field(..., description="Position within the source")
 
 
+class SourceChunk(SentenceChunk):
+    """Bound to an exact occurrence. Stages must report failures explicitly."""
+
+    # The adapter owns the reference types. The standalone pipeline stays
+    # independent of contracts and never includes this value in a prompt.
+    origin: tuple[object, object] = Field(repr=False, exclude=True)
+
+
 class ContextWindow:
     @property
     def context_window_size(self) -> tuple[int, int]:
