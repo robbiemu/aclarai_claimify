@@ -131,7 +131,7 @@ class DecompositionComponent:
                     reasoning = candidate_data.reasoning
 
                     # Get confidence from LLM response or calculate based on quality flags
-                    confidence = candidate_data.confidence or 0.5
+                    confidence = candidate_data.confidence
                     if confidence is None:
                         # Fallback calculation if LLM doesn't provide confidence
                         if (
@@ -156,7 +156,7 @@ class DecompositionComponent:
                             is_atomic=is_atomic,
                             is_self_contained=is_self_contained,
                             is_verifiable=is_verifiable,
-                            confidence=confidence,
+                            confidence=candidate_data.confidence,
                             reasoning=reasoning,
                         )
                         claim_candidates.append(candidate)

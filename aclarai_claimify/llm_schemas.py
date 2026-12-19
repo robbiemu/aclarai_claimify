@@ -103,7 +103,7 @@ class ClaimCandidateResponse(BaseModel):
         description="Whether the candidate passes all Claimify criteria",
     )
     confidence: Optional[float] = Field(
-        default=0.5,
+        default=None,
         ge=0.0,
         le=1.0,
         description="Confidence score for the candidate quality",

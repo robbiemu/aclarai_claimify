@@ -329,3 +329,12 @@ During testing, you may notice some deprecation warnings from external dependenc
 ## License
 
 This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+
+## Optional aclarai v1 adapter
+
+Install aclarai-contracts v1 and `pip install '.[contracts]'` using Python 3.11+.
+`aclarai_claimify.adapter.extract(document, **components)` takes attributed raw
+passages and explicitly configured pipeline models. `candidates(document, states)`
+adapts completed states without invoking a model. Candidates retain original
+passage spans, contextual sentences and available confidence values. Failed
+pipelines surface a typed status. Existing Hindsight material bypasses Claimify.
