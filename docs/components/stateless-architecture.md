@@ -1,5 +1,7 @@
 # Claimify Stateless Components Architecture
 
+> This is design background. For the current API, optional dependencies and a model-free fixture, see the [package guide](../../README.md).
+
 ## Overview
 
 This document describes the refactored architecture of the Claimify pipeline, which has been re-architected from a monolithic pipeline into a set of independent, stateless, and composable components.

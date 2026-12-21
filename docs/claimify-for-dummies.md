@@ -1,4 +1,6 @@
-## **Claimify for Dummies: A Developer's Guide to Extracting High-Quality Factual Claims**
+# How Claimify selects and decomposes candidate claims
+
+> This is design background. For the current API, optional dependencies and a model-free fixture, see the [package guide](../README.md).
 
 ### The Big Idea
 

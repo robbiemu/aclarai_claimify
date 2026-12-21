@@ -1,5 +1,10 @@
 # aclarai-claimify changelog
 
+## 0.4.0 · Optional extraction
+
+- Pin the contracts adapter and self-referencing expert extras to the coordinated 0.4.0 set. The standalone pipeline retains Python 3.9+ support.
+- Clarify offline fixture use, model costs and the difference between raw graph extraction and the local chat workflow.
+
 ## 0.2.0 · Coordinated beta
 
 - Unified the three-stage pipeline, configuration, output and prompt handling. Preserved the standalone API and the original service behavior.
