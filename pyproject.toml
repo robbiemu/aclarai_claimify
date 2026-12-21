@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aclarai-claimify"
-version = "0.2.0"
+version = "0.4.0"
 description = "Optional three-stage claim extraction from raw text for aclarai."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -31,7 +31,7 @@ Issues = "https://github.com/robbiemu/aclarai_claimify/issues"
 Changelog = "https://github.com/robbiemu/aclarai_claimify/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-contracts = ["aclarai-contracts==0.2.0; python_version >= '3.11'"]
+contracts = ["aclarai-contracts==0.4.0; python_version >= '3.11'"]
 dev = ["pytest>=8", "attachments"]
 dspy = [
     "dspy>=3.0.3,<4; python_version >= '3.10'",
@@ -40,13 +40,13 @@ dspy = [
     "json-repair==0.44.1; python_version < '3.10'",
 ]
 langgraph_example = [
-    "aclarai-claimify[optimization]==0.2.0",
+    "aclarai-claimify[optimization]==0.4.0",
     "langgraph",
     "attachments",
     "markdown-it-py",
 ]
 optimization = [
-    "aclarai-claimify[dspy]==0.2.0",
+    "aclarai-claimify[dspy]==0.4.0",
     "litellm>=1.76.1",
     "rich>=13.0.0",
     "tqdm>=4.65.0",

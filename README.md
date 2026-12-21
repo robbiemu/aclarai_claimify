@@ -4,22 +4,19 @@ Claimify extracts candidate claims from raw text. It selects sentences, resolves
 ambiguous references using nearby sentences, then separates atomic claims from
 sentences that need more context. A candidate still needs evidence and review.
 
-Existing Hindsight facts bypass extraction. The default aclarai workflow does
-not need Claimify. Installing this package starts no service, downloads no model
+The [aclarai client](https://github.com/robbiemu/aclarai) imports chats and finds shared topics locally without Claimify. Existing Hindsight facts also bypass extraction. Installing this package starts no service, downloads no model
 weights and makes no inference requests.
 
 ## Installation
 
-Version 0.2.0 is a coordinated beta. Public registry availability and ownership
-must be confirmed before public installation. From a matching release wheelhouse
-that includes the dependencies for your platform, use either command.
+For the 0.4.0 beta candidate, activate a fresh environment and use either command from the extracted client kit. The kit targets standard CPython 3.11–3.14 on supported macOS and Linux platforms. For standalone Python 3.9 or 3.10, use a separate wheelhouse with compatible dependencies.
 
 ```sh
-# Complete aclarai client with raw import and extraction
-python -m pip install --no-index --find-links ./wheels 'aclarai[extraction]==0.2.0'
+# Local chat client with the optional extraction API
+python -m pip install --no-index --find-links ./wheels 'aclarai[extraction]==0.4.0'
 
 # Standalone completion pipeline
-python -m pip install --no-index --find-links ./wheels 'aclarai-claimify==0.2.0'
+python -m pip install --no-index --find-links ./wheels 'aclarai-claimify==0.4.0'
 ```
 
 For local development in this repository, `python -m pip install .` installs
@@ -28,13 +25,13 @@ PyYAML. Use Python 3.11+ for the coordinated client and the contracts adapter.
 
 | Capability | Requirement |
 | --- | --- |
-| Injected completion pipeline | `aclarai-claimify==0.2.0` |
-| Typed documents and evidence | `aclarai-claimify[contracts]==0.2.0` |
-| Stateless components using a DSPy model | `aclarai-claimify[dspy]==0.2.0` |
-| Training data, embeddings and prompt optimization | `aclarai-claimify[optimization]==0.2.0` |
-| Running the source tree's LangGraph example | `aclarai-claimify[langgraph_example]==0.2.0` |
+| Injected completion pipeline | `aclarai-claimify==0.4.0` |
+| Typed documents and evidence | `aclarai-claimify[contracts]==0.4.0` |
+| Stateless components using a DSPy model | `aclarai-claimify[dspy]==0.4.0` |
+| Training data, embeddings and prompt optimization | `aclarai-claimify[optimization]==0.4.0` |
+| Running the source tree's LangGraph example | `aclarai-claimify[langgraph_example]==0.4.0` |
 
-Extras can be combined, for example `aclarai-claimify[contracts,dspy]==0.2.0`.
+Extras can be combined, for example `aclarai-claimify[contracts,dspy]==0.4.0`.
 The optimizer and example extras can pull in large, platform-specific packages.
 The standard extraction profile uses the completion pipeline with injected
 models. It does not include those extras.
@@ -69,7 +66,7 @@ result, = ClaimifyPipeline(**options).process_sentences([chunk])
 assert result.final_claims[0].text == "Sensor A failed."
 ```
 
-For real extraction, supply your own authorized models. The three models may
+For real extraction, supply your own authorized models. They can send text to third parties and incur charges. The three models may
 differ. `ClaimifyConfig` controls preceding and following window sizes, confidence
 thresholds, generation parameters and logging. The pipeline retains rejected
 sentences, per-stage results and timing. Its service-compatible error fallbacks
@@ -77,7 +74,7 @@ can reject a sentence, reuse its original wording or produce zero candidates.
 
 ## Using aclarai contracts
 
-The adapter targets API version 1 from `aclarai-contracts==0.2.0`. With the
+The adapter targets API version 1 from `aclarai-contracts==0.4.0`. With the
 contracts extra installed, continue the example using a fresh fixture.
 
 ```python
@@ -97,8 +94,7 @@ assert answer.items[0].metadata["claimify"]["original"] == chunk.text
 
 This example has no database connection. In the client, pass the same options
 plus `"engine": "completion"` in the `extraction` dictionary of
-`aclarai.raw.import_source` for authorized raw material. Existing Hindsight
-knowledge returns `UNSUPPORTED` before any stage runs.
+`aclarai.raw.import_source` for authorized raw material. The host function requires a Neo4j scope and raises `ValueError` for other sources. Direct use of `extract` with Hindsight evidence returns `UNSUPPORTED` before any stage runs.
 
 The adapter checks all passages before invoking a model. Each nonblank passage
 must match the document revision. Its half-open span counts Python characters
@@ -177,7 +173,7 @@ with the package and pytest installed. Copy the tests to an empty temporary
 directory and run `python -I -m pytest tests` there to exclude the source package.
 
 For development with uv, the frozen optional contracts extra reads its exact
-wheel from `.vendor/`. Copy `aclarai_contracts-0.2.0-py3-none-any.whl` from the
+wheel from `.vendor/`. Copy `aclarai_contracts-0.4.0-py3-none-any.whl` from the
 verified coordinated kit to that directory before `uv sync --frozen --extra contracts`.
 The ordinary pip installation uses package requirements alone.
 Tests for optional dependencies run when those packages are present. Model

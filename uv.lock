@@ -11,7 +11,7 @@ resolution-markers = [
 
 [[package]]
 name = "aclarai-claimify"
-version = "0.2.0"
+version = "0.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "pydantic" },
@@ -71,9 +71,9 @@ optimization = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aclarai-claimify", extras = ["dspy"], marker = "extra == 'optimization'", specifier = "==0.2.0" },
-    { name = "aclarai-claimify", extras = ["optimization"], marker = "extra == 'langgraph-example'", specifier = "==0.2.0" },
-    { name = "aclarai-contracts", marker = "python_full_version >= '3.11' and extra == 'contracts'", specifier = "==0.2.0" },
+    { name = "aclarai-claimify", extras = ["dspy"], marker = "extra == 'optimization'", specifier = "==0.4.0" },
+    { name = "aclarai-claimify", extras = ["optimization"], marker = "extra == 'langgraph-example'", specifier = "==0.4.0" },
+    { name = "aclarai-contracts", marker = "python_full_version >= '3.11' and extra == 'contracts'", specifier = "==0.4.0" },
     { name = "aiohttp", marker = "extra == 'optimization'", specifier = ">=3.12.15" },
     { name = "attachments", marker = "extra == 'dev'" },
     { name = "attachments", marker = "extra == 'langgraph-example'" },
@@ -97,10 +97,10 @@ provides-extras = ["contracts", "dev", "dspy", "langgraph-example", "optimizatio
 
 [[package]]
 name = "aclarai-contracts"
-version = "0.2.0"
+version = "0.4.0"
 source = { registry = ".vendor" }
 wheels = [
-    { path = "aclarai_contracts-0.2.0-py3-none-any.whl" },
+    { path = "aclarai_contracts-0.4.0-py3-none-any.whl" },
 ]
 
 [[package]]
